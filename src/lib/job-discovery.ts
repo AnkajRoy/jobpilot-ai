@@ -232,8 +232,10 @@ export async function runJobDiscovery(params: {
   minMatchScore: number;
   includePublicApis: boolean;
   includeGeminiSearch: boolean;
+  allowGemini?: boolean;
   maxJobs: number;
 }) {
+  const allowGemini = params.allowGemini !== false;
   const role = params.roleOverride?.trim() || params.analysis.primaryTitle || "Software Engineer";
   const skills = Array.from(
     new Set([
@@ -250,7 +252,7 @@ export async function runJobDiscovery(params: {
 
   const tasks: Array<Promise<{ label: string; jobs: DiscoveredJobRaw[] }>> = [];
 
-  if (params.includeGeminiSearch && hasGeminiKey()) {
+  if (allowGemini && params.includeGeminiSearch && hasGeminiKey()) {
     tasks.push(
       discoverJobsWithGeminiGrounding({
         role,
@@ -311,7 +313,11 @@ export async function runJobDiscovery(params: {
   }
 
   const capped = deduped.slice(0, params.maxJobs);
-  const { scores, source: scoringSource } = await scoreJobsWithGemini(capped, params.analysis);
+  const { scores, source: scoringSource } = await scoreJobsWithGemini(
+    capped,
+    params.analysis,
+    allowGemini
+  );
 
   const scored = capped
     .map((job, idx) => ({

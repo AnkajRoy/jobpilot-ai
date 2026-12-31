@@ -3,6 +3,11 @@ import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { safeJsonParse } from "@/lib/utils";
 import { queueActionSchema } from "@/lib/validators";
+import {
+  assertAndIncrementUsage,
+  PlanLimitError,
+  planLimitResponse,
+} from "@/lib/entitlements";
 
 const ACTION_TO_STATUS: Record<string, string | undefined> = {
   MARK_APPLIED: "APPLIED",
@@ -87,6 +92,14 @@ export async function POST(req: NextRequest) {
 
     const targetStatus = ACTION_TO_STATUS[action];
     if (targetStatus && activeJobId) {
+      const existingApp = await db.application.findUnique({
+        where: { jobId: activeJobId },
+        select: { id: true },
+      });
+      if (!existingApp) {
+        await assertAndIncrementUsage(user.id, "applicationsTracked", 1);
+      }
+
       const appData: Record<string, unknown> = {
         status: targetStatus,
         ...(notes !== undefined ? { notes } : {}),
@@ -145,6 +158,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ session: updated, finished: false });
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitResponse(err);
     console.error("Queue action error:", err);
     return NextResponse.json({ error: "Could not apply queue action." }, { status: 500 });
   }

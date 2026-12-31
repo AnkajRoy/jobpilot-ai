@@ -192,9 +192,10 @@ export function analyzeResumeHeuristic(rawText: string): ResumeAnalysis {
 
 export async function analyzeResumeWithGemini(
   rawText: string,
-  pdfInline?: { base64: string; mimeType: string }
+  pdfInline?: { base64: string; mimeType: string },
+  allowGemini = true
 ): Promise<{ analysis: ResumeAnalysis; source: "gemini" | "heuristic" }> {
-  const client = getClient();
+  const client = allowGemini ? getClient() : null;
   if (!client) {
     return { analysis: analyzeResumeHeuristic(rawText), source: "heuristic" };
   }
@@ -423,9 +424,10 @@ export function scoreJobHeuristic(
 
 export async function scoreJobsWithGemini(
   jobs: DiscoveredJobRaw[],
-  analysis: ResumeAnalysis
+  analysis: ResumeAnalysis,
+  allowGemini = true
 ): Promise<{ scores: ScoredJobResult[]; source: "gemini" | "heuristic" }> {
-  const client = getClient();
+  const client = allowGemini ? getClient() : null;
   if (!client || jobs.length === 0) {
     return {
       scores: jobs.map((j) => scoreJobHeuristic(j, analysis)),
@@ -523,8 +525,9 @@ export async function generateApplicationKitWithGemini(params: {
   matchedSkills: string[];
   candidateName: string;
   analysis: ResumeAnalysis;
+  allowGemini?: boolean;
 }): Promise<{ kit: ApplicationKit; source: "gemini" | "heuristic" }> {
-  const client = getClient();
+  const client = params.allowGemini === false ? null : getClient();
 
   const buildFallback = (): ApplicationKit => {
     const name = params.candidateName || params.analysis.fullName || "Candidate";

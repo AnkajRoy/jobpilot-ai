@@ -10,10 +10,12 @@ import {
 } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getUserEntitlements } from "@/lib/entitlements";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { ScoreRing } from "@/components/score-ring";
 import { formatDate } from "@/lib/utils";
 
@@ -23,27 +25,29 @@ export default async function DashboardPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
 
-  const [activeResume, totalMatched, totalApproved, applications, topJobs] = await Promise.all([
-    db.resume.findFirst({
-      where: { userId: user.id, isActive: true },
-      orderBy: { createdAt: "desc" },
-    }),
-    db.jobListing.count({ where: { userId: user.id } }),
-    db.jobListing.count({ where: { userId: user.id, approved: true } }),
-    db.application.findMany({
-      where: { userId: user.id },
-      include: {
-        job: { select: { company: true, title: true, source: true, applyUrl: true } },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 5,
-    }),
-    db.jobListing.findMany({
-      where: { userId: user.id },
-      orderBy: [{ matchScore: "desc" }, { createdAt: "desc" }],
-      take: 4,
-    }),
-  ]);
+  const [entitlements, activeResume, totalMatched, totalApproved, applications, topJobs] =
+    await Promise.all([
+      getUserEntitlements(user.id),
+      db.resume.findFirst({
+        where: { userId: user.id, isActive: true },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.jobListing.count({ where: { userId: user.id } }),
+      db.jobListing.count({ where: { userId: user.id, approved: true } }),
+      db.application.findMany({
+        where: { userId: user.id },
+        include: {
+          job: { select: { company: true, title: true, source: true, applyUrl: true } },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+      }),
+      db.jobListing.findMany({
+        where: { userId: user.id },
+        orderBy: [{ matchScore: "desc" }, { createdAt: "desc" }],
+        take: 4,
+      }),
+    ]);
 
   const appliedCount = await db.application.count({
     where: { userId: user.id, status: "APPLIED" },
@@ -107,6 +111,50 @@ export default async function DashboardPage() {
             </Button>
           </Link>
         </div>
+
+        {/* Live Free Launch / Plan Counter */}
+        {entitlements.limits.maxApplicationsTracked !== null && (
+          <Card className="border-cyan-500/35 bg-cyan-500/5">
+            <CardContent className="p-4 sm:p-5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                <span className="font-semibold">
+                  Applications:{" "}
+                  <span className="text-cyan-400 tabular-nums">
+                    {Math.max(entitlements.usage.applicationsTracked, entitlements.usage.approvedJobs)} /{" "}
+                    {entitlements.limits.maxApplicationsTracked}
+                  </span>{" "}
+                  {entitlements.launchActive ? "free used" : "used"}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Badge variant={entitlements.launchActive ? "info" : "secondary"}>
+                    {entitlements.launchActive
+                      ? `Free Launch ends ${entitlements.launch.endsAtLabel}`
+                      : entitlements.planName}
+                  </Badge>
+                  <Link href="/pricing" className="text-xs font-semibold text-amber-400 hover:underline">
+                    Upgrade →
+                  </Link>
+                </div>
+              </div>
+              <Progress
+                value={Math.min(
+                  100,
+                  Math.round(
+                    (Math.max(entitlements.usage.applicationsTracked, entitlements.usage.approvedJobs) /
+                      Math.max(1, entitlements.limits.maxApplicationsTracked)) *
+                      100
+                  )
+                )}
+                indicatorClassName={
+                  Math.max(entitlements.usage.applicationsTracked, entitlements.usage.approvedJobs) >=
+                  entitlements.limits.maxApplicationsTracked
+                    ? "bg-amber-400"
+                    : "bg-brand-gradient"
+                }
+              />
+            </CardContent>
+          </Card>
+        )}
 
         {/* KPI Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

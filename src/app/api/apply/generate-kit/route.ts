@@ -128,6 +128,7 @@ export async function POST(req: NextRequest) {
       matchedSkills: safeJsonParse<string[]>(job.matchedSkills, []),
       candidateName: profile?.fullName || user.name,
       analysis,
+      allowGemini: !user.isGuest,
     });
 
     await db.application.upsert({

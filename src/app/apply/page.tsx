@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getUserEntitlements } from "@/lib/entitlements";
 import { safeJsonParse } from "@/lib/utils";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -16,7 +17,8 @@ export default async function ApplyPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
 
-  const [session, profile, approvedJobs] = await Promise.all([
+  const [entitlements, session, profile, approvedJobs] = await Promise.all([
+    getUserEntitlements(user.id),
     db.applyQueueSession.findFirst({
       where: { userId: user.id },
       orderBy: { updatedAt: "desc" },
@@ -105,6 +107,15 @@ export default async function ApplyPage() {
         initialItems={initialItems}
         initialProfile={initialProfile}
         approvedUnstartedCount={approvedUnstartedCount}
+        quota={{
+          launchActive: entitlements.launchActive,
+          applicationsUsed: entitlements.usage.applicationsTracked,
+          applicationsLimit:
+            entitlements.isAdmin || entitlements.isGuest ? null : entitlements.limits.maxApplicationsTracked,
+          kitsUsed: entitlements.usage.tailoredKitsGenerated,
+          kitsLimit:
+            entitlements.isAdmin || entitlements.isGuest ? null : entitlements.limits.tailoredKitsPerMonth,
+        }}
       />
     </AppShell>
   );

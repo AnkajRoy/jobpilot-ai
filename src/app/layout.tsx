@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
+import { LaunchBanner } from "@/components/launch-banner";
 import "./globals.css";
+
+export const dynamic = "force-dynamic";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -87,6 +90,7 @@ export default function RootLayout({
         />
       </head>
       <body className="font-sans min-h-screen">
+        <LaunchBanner />
         {children}
         <Toaster position="bottom-right" richColors closeButton />
       </body>

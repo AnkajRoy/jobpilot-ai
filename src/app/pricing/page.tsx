@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getSessionUser } from "@/lib/auth";
+import { getLaunchConfig } from "@/lib/launch";
 import { getBillingMode } from "@/lib/razorpay";
 import { AppShell } from "@/components/app-shell";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -13,6 +14,8 @@ export const dynamic = "force-dynamic";
 export default async function PricingPage() {
   const user = await getSessionUser();
   const billingMode = getBillingMode();
+  const launch = getLaunchConfig();
+  const launchOffer = launch.active ? launch.pricingHighlight : null;
 
   if (user) {
     return (
@@ -21,6 +24,7 @@ export default async function PricingPage() {
           currentPlan={user.planTier}
           isSignedIn={true}
           billingMode={billingMode}
+          launchOffer={launchOffer}
         />
       </AppShell>
     );
@@ -49,6 +53,7 @@ export default async function PricingPage() {
           currentPlan={null}
           isSignedIn={false}
           billingMode={billingMode}
+          launchOffer={launchOffer}
         />
       </main>
       <SiteFooter />

@@ -57,6 +57,7 @@ export function JobsWorkspace({
   defaultLocation,
   boardLinks,
   geminiConfigured,
+  applicationQuota,
 }: {
   initialJobs: JobDto[];
   hasActiveResume: boolean;
@@ -64,6 +65,11 @@ export function JobsWorkspace({
   defaultLocation: string;
   boardLinks: BoardLink[];
   geminiConfigured: boolean;
+  applicationQuota?: {
+    limit: number | null;
+    trackedUsed: number;
+    launchActive: boolean;
+  };
 }) {
   const router = useRouter();
   const [jobs, setJobs] = React.useState<JobDto[]>(initialJobs);
@@ -173,12 +179,41 @@ export function JobsWorkspace({
     });
     if (!res.ok) {
       setJobs((prev) => prev.map((j) => (j.id === job.id ? { ...j, approved: !next } : j)));
-      toast.error("Could not update approval.");
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({
+          open: true,
+          feature: data.feature,
+          limit: data.limit,
+          used: data.used,
+          message: data.error,
+        });
+        return;
+      }
+      toast.error(data.error ?? "Could not update approval.");
     }
   };
 
   const approveHighMatches = async (threshold = 75) => {
-    const targets = jobs.filter((j) => j.matchScore >= threshold && !j.approved).map((j) => j.id);
+    const remainingSlots =
+      applicationQuota?.limit !== null && applicationQuota?.limit !== undefined
+        ? Math.max(0, applicationQuota.limit - Math.max(approvedCount, applicationQuota.trackedUsed))
+        : null;
+    if (remainingSlots === 0 && applicationQuota?.limit !== null && applicationQuota?.limit !== undefined) {
+      setUpgradeInfo({
+        open: true,
+        feature: "approvedJobs",
+        limit: applicationQuota.limit,
+        used: Math.max(approvedCount, applicationQuota.trackedUsed),
+        message: applicationQuota.launchActive
+          ? `You've reached your ${applicationQuota.limit} free launch applications! Upgrade to Pro to unlock more, or come back after Jan 7, 2027.`
+          : `You've reached your ${applicationQuota.limit} application limit. Upgrade to Pro to approve more jobs.`,
+      });
+      return;
+    }
+
+    const candidates = jobs.filter((j) => j.matchScore >= threshold && !j.approved).map((j) => j.id);
+    const targets = remainingSlots !== null ? candidates.slice(0, remainingSlots) : candidates;
     if (targets.length === 0) {
       toast.info(`All jobs scoring ≥ ${threshold}% are already approved.`);
       return;
@@ -194,7 +229,18 @@ export function JobsWorkspace({
       );
       toast.success(`Approved ${targets.length} high-match jobs (≥ ${threshold}%)`);
     } else {
-      toast.error("Bulk approval failed.");
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({
+          open: true,
+          feature: data.feature,
+          limit: data.limit,
+          used: data.used,
+          message: data.error,
+        });
+        return;
+      }
+      toast.error(data.error ?? "Bulk approval failed.");
     }
   };
 
@@ -345,6 +391,46 @@ export function JobsWorkspace({
           </div>
         </CardContent>
       </Card>
+
+      {/* Live Free Launch / Quota Bar */}
+      {applicationQuota?.limit !== null && applicationQuota?.limit !== undefined && (() => {
+        const used = Math.max(approvedCount, applicationQuota.trackedUsed);
+        const limit = applicationQuota.limit;
+        const remaining = Math.max(0, limit - used);
+        const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+        return (
+          <div className="rounded-2xl border border-cyan-500/35 bg-cyan-500/5 p-3.5 sm:p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <span className="font-semibold">
+                Applications:{" "}
+                <span className="text-cyan-400 tabular-nums">
+                  {used} / {limit}
+                </span>{" "}
+                {applicationQuota.launchActive ? "free used" : "used"}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  remaining === 0
+                    ? "bg-amber-400/20 text-amber-400"
+                    : "bg-emerald-500/15 text-emerald-400"
+                }`}
+              >
+                {remaining === 0
+                  ? "Limit reached — Upgrade to Pro"
+                  : `Select up to ${remaining} more`}
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-secondary overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  remaining === 0 ? "bg-amber-400" : "bg-brand-gradient"
+                }`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Filter & Bulk Approval Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5">

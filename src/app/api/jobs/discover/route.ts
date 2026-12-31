@@ -54,6 +54,8 @@ export async function POST(req: NextRequest) {
     const discovery = await runJobDiscovery({
       analysis,
       ...parsed.data,
+      includeGeminiSearch: parsed.data.includeGeminiSearch && !user.isGuest,
+      allowGemini: !user.isGuest,
       maxJobs: effectiveMaxJobs,
     });
 

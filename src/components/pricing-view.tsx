@@ -24,6 +24,7 @@ interface PricingViewProps {
   currentPlan: PlanTier | null;
   isSignedIn: boolean;
   billingMode: "razorpay" | "mock";
+  launchOffer?: string | null;
 }
 
 interface MockCheckoutState {
@@ -57,7 +58,7 @@ const FAQS = [
   },
 ];
 
-export function PricingView({ currentPlan, isSignedIn, billingMode }: PricingViewProps) {
+export function PricingView({ currentPlan, isSignedIn, billingMode, launchOffer }: PricingViewProps) {
   const router = useRouter();
   const [cycle, setCycle] = React.useState<BillingCycle>("MONTHLY");
   const [couponInput, setCouponInput] = React.useState("");
@@ -251,6 +252,13 @@ export function PricingView({ currentPlan, isSignedIn, billingMode }: PricingVie
           UPI, GPay, PhonePe & Cards supported. Upgrade or cancel anytime with zero hidden fees.
         </p>
 
+        {launchOffer && (
+          <div className="inline-flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs sm:text-sm text-emerald-400 font-bold shadow-lg shadow-emerald-500/10">
+            <Zap className="h-4 w-4 text-amber-400 fill-amber-400 shrink-0" />
+            <span>{launchOffer}</span>
+          </div>
+        )}
+
         {billingMode === "mock" && (
           <div className="inline-flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-400 font-medium">
             <ShieldCheck className="h-4 w-4 shrink-0" />
@@ -294,8 +302,8 @@ export function PricingView({ currentPlan, isSignedIn, billingMode }: PricingVie
           <div className="relative flex-1">
             <Tag className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
-              className="pl-9 uppercase"
-              placeholder="Promo code (e.g. SCRIPTWISE20)"
+              className="pl-9 uppercase text-xs sm:text-sm"
+              placeholder="Code: SCRIPTWISE20"
               value={couponInput}
               onChange={(e) => setCouponInput(e.target.value)}
             />

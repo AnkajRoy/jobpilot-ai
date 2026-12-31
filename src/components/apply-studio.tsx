@@ -84,11 +84,19 @@ export function ApplyStudio({
   initialItems,
   initialProfile,
   approvedUnstartedCount,
+  quota,
 }: {
   initialSession: QueueSessionDto | null;
   initialItems: QueueItemDto[];
   initialProfile: CopyProfileDto | null;
   approvedUnstartedCount: number;
+  quota?: {
+    launchActive: boolean;
+    applicationsUsed: number;
+    applicationsLimit: number | null;
+    kitsUsed: number;
+    kitsLimit: number | null;
+  };
 }) {
   const [session, setSession] = React.useState<QueueSessionDto | null>(initialSession);
   const [items, setItems] = React.useState<QueueItemDto[]>(initialItems);
@@ -350,6 +358,27 @@ export function ApplyStudio({
           )}
         </div>
       </div>
+
+      {/* Live Launch Quota Bar */}
+      {quota?.applicationsLimit !== null && quota?.applicationsLimit !== undefined && (
+        <div className="rounded-2xl border border-cyan-500/35 bg-cyan-500/5 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+          <span className="font-semibold">
+            Applications:{" "}
+            <span className="text-cyan-400 tabular-nums">
+              {quota.applicationsUsed} / {quota.applicationsLimit}
+            </span>{" "}
+            {quota.launchActive ? "free used" : "used"}
+          </span>
+          {quota.kitsLimit !== null && (
+            <span className="text-muted-foreground tabular-nums">
+              Tailored AI Kits:{" "}
+              <strong className="text-foreground">
+                {quota.kitsUsed} / {quota.kitsLimit}
+              </strong>
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Progress Bar */}
       <Card>

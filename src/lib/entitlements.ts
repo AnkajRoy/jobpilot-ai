@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "./db";
+import { getLaunchConfig, type LaunchConfig } from "./launch";
 import { normalizePlanTier, PLANS, type PlanLimits, type PlanTier } from "./plans";
 
 export type MeteredFeature =
@@ -7,6 +8,7 @@ export type MeteredFeature =
   | "jobSearchesRun"
   | "tailoredKitsGenerated"
   | "applicationsTracked"
+  | "approvedJobs"
   | "exportData";
 
 export interface UsageSnapshot {
@@ -15,6 +17,7 @@ export interface UsageSnapshot {
   jobSearchesRun: number;
   tailoredKitsGenerated: number;
   applicationsTracked: number;
+  approvedJobs: number;
 }
 
 export interface UserEntitlements {
@@ -23,6 +26,8 @@ export interface UserEntitlements {
   planExpiresAt: Date | null;
   isGuest: boolean;
   isAdmin: boolean;
+  launchActive: boolean;
+  launch: LaunchConfig;
   limits: PlanLimits;
   usage: UsageSnapshot;
 }
@@ -54,7 +59,8 @@ export function featureLabel(feature: MeteredFeature): string {
     case "tailoredKitsGenerated":
       return "tailored application kits";
     case "applicationsTracked":
-      return "tracked applications";
+    case "approvedJobs":
+      return "applications";
     case "exportData":
       return "CSV/JSON exports";
   }
@@ -82,7 +88,18 @@ export function planLimitResponse(err: PlanLimitError) {
 
 export async function getUserEntitlements(userId: string): Promise<UserEntitlements> {
   const periodKey = getCurrentPeriodKey();
-  const [user, counter, totalTracked] = await Promise.all([
+  const launch = getLaunchConfig();
+
+  const [
+    user,
+    counter,
+    totalTracked,
+    totalApproved,
+    totalResumesCount,
+    totalSearchesCount,
+    totalKitsCount,
+    counterSums,
+  ] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
       select: {
@@ -97,6 +114,20 @@ export async function getUserEntitlements(userId: string): Promise<UserEntitleme
       where: { userId_periodKey: { userId, periodKey } },
     }),
     db.application.count({ where: { userId } }),
+    db.jobListing.count({ where: { userId, approved: true } }),
+    db.resume.count({ where: { userId } }),
+    db.jobSearchRun.count({ where: { userId } }),
+    db.application.count({
+      where: { userId, NOT: { tailoredCoverLetter: "" } },
+    }),
+    db.usageCounter.aggregate({
+      where: { userId },
+      _sum: {
+        resumesAnalyzed: true,
+        jobSearchesRun: true,
+        tailoredKitsGenerated: true,
+      },
+    }),
   ]);
 
   const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
@@ -113,22 +144,49 @@ export async function getUserEntitlements(userId: string): Promise<UserEntitleme
     tier = "FREE";
   }
 
-  const effectiveTier: PlanTier = isAdmin ? "CAREER_MAX" : tier;
-  const plan = PLANS[effectiveTier];
+  const isFreeUser = tier === "FREE" && !isAdmin;
+  const launchActive = launch.active && isFreeUser;
+
+  const basePlan = PLANS[isAdmin ? "CAREER_MAX" : tier];
+  const limits: PlanLimits = launchActive
+    ? {
+        ...basePlan.limits,
+        resumesPerMonth: launch.limits.maxResumes,
+        jobSearchesPerMonth: launch.limits.maxJobSearches,
+        maxJobsPerRun: Math.max(10, launch.limits.maxApplications),
+        tailoredKitsPerMonth: launch.limits.maxTailoredKits,
+        maxApplicationsTracked: launch.limits.maxApplications,
+        priorityGemini: true,
+      }
+    : basePlan.limits;
+
+  // During launch week enforce TOTAL per-user counts (atomic DB truth >= counter sum)
+  const resumesUsed = launchActive
+    ? Math.max(totalResumesCount, counterSums._sum.resumesAnalyzed ?? 0)
+    : counter?.resumesAnalyzed ?? 0;
+  const searchesUsed = launchActive
+    ? Math.max(totalSearchesCount, counterSums._sum.jobSearchesRun ?? 0)
+    : counter?.jobSearchesRun ?? 0;
+  const kitsUsed = launchActive
+    ? Math.max(totalKitsCount, counterSums._sum.tailoredKitsGenerated ?? 0)
+    : counter?.tailoredKitsGenerated ?? 0;
 
   return {
     planTier: tier,
-    planName: PLANS[tier].name,
+    planName: launchActive ? "Free Launch" : PLANS[tier].name,
     planExpiresAt: user?.planExpiresAt ?? null,
     isGuest: Boolean(user?.isGuest),
     isAdmin,
-    limits: plan.limits,
+    launchActive,
+    launch,
+    limits,
     usage: {
       periodKey,
-      resumesAnalyzed: counter?.resumesAnalyzed ?? 0,
-      jobSearchesRun: counter?.jobSearchesRun ?? 0,
-      tailoredKitsGenerated: counter?.tailoredKitsGenerated ?? 0,
+      resumesAnalyzed: resumesUsed,
+      jobSearchesRun: searchesUsed,
+      tailoredKitsGenerated: kitsUsed,
       applicationsTracked: totalTracked,
+      approvedJobs: totalApproved,
     },
   };
 }
@@ -139,12 +197,29 @@ export async function assertAndIncrementUsage(
   incrementBy = 1
 ): Promise<UserEntitlements> {
   const entitlements = await getUserEntitlements(userId);
-  const { limits, usage, isAdmin, isGuest } = entitlements;
+  const { limits, usage, isAdmin, isGuest, launch, launchActive } = entitlements;
 
-  // Admin accounts have unlimited testing quota; Guest demo stays preview-safe
-  if (isAdmin || isGuest) {
-    if (!isGuest && feature !== "exportData") {
+  // Admin accounts have unlimited testing quota
+  if (isAdmin) {
+    if (
+      feature !== "exportData" &&
+      feature !== "approvedJobs" &&
+      feature !== "applicationsTracked"
+    ) {
       await incrementUsageCounter(userId, usage.periodKey, feature, incrementBy);
+    }
+    return entitlements;
+  }
+
+  // Guest demo uses static/local data only (zero Gemini quota burn), still enforce demo safety caps for export
+  if (isGuest) {
+    if (feature === "exportData" && !limits.canExportData) {
+      throw new PlanLimitError(
+        "exportData",
+        0,
+        0,
+        "Sign up or upgrade to Pro to export CSV & JSON reports."
+      );
     }
     return entitlements;
   }
@@ -166,6 +241,7 @@ export async function assertAndIncrementUsage(
     jobSearchesRun: limits.jobSearchesPerMonth,
     tailoredKitsGenerated: limits.tailoredKitsPerMonth,
     applicationsTracked: limits.maxApplicationsTracked,
+    approvedJobs: launchActive ? launch.limits.maxApplications : limits.maxApplicationsTracked,
   };
 
   const usedMap: Record<Exclude<MeteredFeature, "exportData">, number> = {
@@ -173,16 +249,27 @@ export async function assertAndIncrementUsage(
     jobSearchesRun: usage.jobSearchesRun,
     tailoredKitsGenerated: usage.tailoredKitsGenerated,
     applicationsTracked: usage.applicationsTracked,
+    approvedJobs: Math.max(usage.approvedJobs, usage.applicationsTracked),
   };
 
   const limit = limitMap[feature];
   const used = usedMap[feature];
 
   if (limit !== null && used + incrementBy > limit) {
-    throw new PlanLimitError(feature, limit, used);
+    const customMsg =
+      launchActive && (feature === "applicationsTracked" || feature === "approvedJobs")
+        ? launch.applicationLimitMessage
+        : launchActive && feature === "tailoredKitsGenerated"
+          ? `You've reached your ${limit} free launch AI cover letter kits! Upgrade to Pro to unlock more, or come back after ${launch.endsAtLabel}.`
+          : launchActive && feature === "resumesAnalyzed"
+            ? `You've reached your ${limit} free launch resume analyses! Upgrade to Pro to unlock more, or come back after ${launch.endsAtLabel}.`
+            : launchActive && feature === "jobSearchesRun"
+              ? `You've reached your ${limit} free launch job discovery runs! Upgrade to Pro to unlock more, or come back after ${launch.endsAtLabel}.`
+              : undefined;
+    throw new PlanLimitError(feature, limit, used, customMsg);
   }
 
-  if (feature !== "applicationsTracked") {
+  if (feature !== "applicationsTracked" && feature !== "approvedJobs") {
     await incrementUsageCounter(userId, usage.periodKey, feature, incrementBy);
   }
 
@@ -192,7 +279,7 @@ export async function assertAndIncrementUsage(
 async function incrementUsageCounter(
   userId: string,
   periodKey: string,
-  feature: "resumesAnalyzed" | "jobSearchesRun" | "tailoredKitsGenerated" | "applicationsTracked",
+  feature: "resumesAnalyzed" | "jobSearchesRun" | "tailoredKitsGenerated",
   incrementBy: number
 ) {
   await db.usageCounter.upsert({

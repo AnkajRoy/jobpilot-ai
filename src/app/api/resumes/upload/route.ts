@@ -67,7 +67,11 @@ export async function POST(req: NextRequest) {
       fileSize = Buffer.byteLength(rawText, "utf8");
     }
 
-    const { analysis, source } = await analyzeResumeWithGemini(rawText, pdfInline);
+    const { analysis, source } = await analyzeResumeWithGemini(
+      rawText,
+      pdfInline,
+      !user.isGuest
+    );
 
     // Deactivate prior resumes and save the newly analyzed resume
     await db.resume.updateMany({
