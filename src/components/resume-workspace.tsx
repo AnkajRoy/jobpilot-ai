@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ScoreRing } from "@/components/score-ring";
+import { UpgradeModal, type UpgradeModalInfo } from "@/components/upgrade-modal";
 import type { ResumeAnalysis } from "@/lib/validators";
 
 export interface ProfileDto {
@@ -67,6 +68,7 @@ export function ResumeWorkspace({
   );
   const [rolesText, setRolesText] = React.useState(initialProfile.targetRoles.join(", "));
   const [savingProfile, setSavingProfile] = React.useState(false);
+  const [upgradeInfo, setUpgradeInfo] = React.useState<UpgradeModalInfo>({ open: false });
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleFile = async (file: File) => {
@@ -80,6 +82,10 @@ export function ResumeWorkspace({
       formData.append("file", file);
       const res = await fetch("/api/resumes/upload", { method: "POST", body: formData });
       const data = await res.json();
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({ open: true, feature: data.feature, limit: data.limit, used: data.used, message: data.error });
+        return;
+      }
       if (!res.ok) {
         toast.error(data.error ?? "Resume upload failed.");
         return;
@@ -105,6 +111,10 @@ export function ResumeWorkspace({
         body: JSON.stringify({ rawText: pastedText, fileName: "Pasted_Resume.txt" }),
       });
       const data = await res.json();
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({ open: true, feature: data.feature, limit: data.limit, used: data.used, message: data.error });
+        return;
+      }
       if (!res.ok) {
         toast.error(data.error ?? "Analysis failed.");
         return;
@@ -583,6 +593,7 @@ export function ResumeWorkspace({
           </form>
         </CardContent>
       </Card>
+      <UpgradeModal info={upgradeInfo} onClose={() => setUpgradeInfo({ open: false })} />
     </div>
   );
 }

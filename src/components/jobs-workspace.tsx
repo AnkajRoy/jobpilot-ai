@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScoreRing } from "@/components/score-ring";
+import { UpgradeModal, type UpgradeModalInfo } from "@/components/upgrade-modal";
 import { truncate } from "@/lib/utils";
 
 export interface JobDto {
@@ -74,6 +75,7 @@ export function JobsWorkspace({
   const [minMatch, setMinMatch] = React.useState(40);
   const [lastSources, setLastSources] = React.useState<string[]>([]);
   const [directLinks, setDirectLinks] = React.useState<BoardLink[]>(boardLinks);
+  const [upgradeInfo, setUpgradeInfo] = React.useState<UpgradeModalInfo>({ open: false });
 
   // Local review filters
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -131,6 +133,10 @@ export function JobsWorkspace({
         }),
       });
       const data = await res.json();
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({ open: true, feature: data.feature, limit: data.limit, used: data.used, message: data.error });
+        return;
+      }
       if (!res.ok) {
         toast.error(data.error ?? "Job discovery failed.");
         return;
@@ -201,6 +207,10 @@ export function JobsWorkspace({
     try {
       const res = await fetch("/api/apply/queue/start", { method: "POST" });
       const data = await res.json();
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({ open: true, feature: data.feature, limit: data.limit, used: data.used, message: data.error });
+        return;
+      }
       if (!res.ok) {
         toast.error(data.error ?? "Unable to start apply queue.");
         return;
@@ -526,6 +536,7 @@ export function JobsWorkspace({
           ))}
         </div>
       )}
+      <UpgradeModal info={upgradeInfo} onClose={() => setUpgradeInfo({ open: false })} />
     </div>
   );
 }

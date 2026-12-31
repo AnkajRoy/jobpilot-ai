@@ -14,7 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { UpgradeModal, type UpgradeModalInfo } from "@/components/upgrade-modal";
 import { formatDateTime } from "@/lib/utils";
+import { toast } from "sonner";
 
 export interface TrackerApplicationDto {
   id: string;
@@ -74,6 +76,38 @@ export function ApplicationsTracker({
   const [query, setQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
   const [selected, setSelected] = React.useState<TrackerApplicationDto | null>(null);
+  const [upgradeInfo, setUpgradeInfo] = React.useState<UpgradeModalInfo>({ open: false });
+
+  const handleExport = async (format: "csv" | "json") => {
+    try {
+      const res = await fetch(`/api/applications/export?format=${format}`);
+      if (res.status === 402) {
+        const data = await res.json();
+        setUpgradeInfo({
+          open: true,
+          feature: data.feature ?? "exportData",
+          limit: data.limit,
+          used: data.used,
+          message: data.error,
+        });
+        return;
+      }
+      if (!res.ok) {
+        toast.error("Export failed. Please try again.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `jobpilot-applications.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${format.toUpperCase()} successfully`);
+    } catch {
+      toast.error("Network error during export.");
+    }
+  };
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -114,16 +148,12 @@ export function ApplicationsTracker({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a href="/api/applications/export?format=csv">
-            <Button variant="outline" size="sm" className="min-h-[42px]">
-              <Download className="h-4 w-4" /> Export CSV
-            </Button>
-          </a>
-          <a href="/api/applications/export?format=json">
-            <Button variant="outline" size="sm" className="min-h-[42px]">
-              <FileJson className="h-4 w-4" /> Export JSON
-            </Button>
-          </a>
+          <Button variant="outline" size="sm" className="min-h-[42px]" onClick={() => void handleExport("csv")}>
+            <Download className="h-4 w-4" /> Export CSV
+          </Button>
+          <Button variant="outline" size="sm" className="min-h-[42px]" onClick={() => void handleExport("json")}>
+            <FileJson className="h-4 w-4" /> Export JSON
+          </Button>
         </div>
       </div>
 
@@ -331,6 +361,7 @@ export function ApplicationsTracker({
           </Card>
         </div>
       )}
+      <UpgradeModal info={upgradeInfo} onClose={() => setUpgradeInfo({ open: false })} />
     </div>
   );
 }

@@ -26,6 +26,7 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { ScoreRing } from "@/components/score-ring";
+import { UpgradeModal, type UpgradeModalInfo } from "@/components/upgrade-modal";
 
 export interface QueueItemDto {
   id: string;
@@ -102,6 +103,7 @@ export function ApplyStudio({
   const [acting, setActing] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
+  const [upgradeInfo, setUpgradeInfo] = React.useState<UpgradeModalInfo>({ open: false });
 
   const activeItem =
     session && items.length > 0
@@ -142,6 +144,10 @@ export function ApplyStudio({
     try {
       const res = await fetch("/api/apply/queue/start", { method: "POST" });
       const data = await res.json();
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({ open: true, feature: data.feature, limit: data.limit, used: data.used, message: data.error });
+        return;
+      }
       if (!res.ok) {
         toast.error(data.error ?? "Unable to start queue.");
         return;
@@ -165,6 +171,10 @@ export function ApplyStudio({
         body: JSON.stringify({ jobId: activeItem.id, regenerate }),
       });
       const data = await res.json();
+      if (res.status === 402 && data.code === "PLAN_LIMIT_REACHED") {
+        setUpgradeInfo({ open: true, feature: data.feature, limit: data.limit, used: data.used, message: data.error });
+        return;
+      }
       if (!res.ok) {
         toast.error(data.error ?? "Could not generate tailored kit.");
         return;
@@ -269,6 +279,7 @@ export function ApplyStudio({
             </div>
           </CardContent>
         </Card>
+        <UpgradeModal info={upgradeInfo} onClose={() => setUpgradeInfo({ open: false })} />
       </div>
     );
   }
@@ -666,6 +677,7 @@ export function ApplyStudio({
           </div>
         </div>
       )}
+      <UpgradeModal info={upgradeInfo} onClose={() => setUpgradeInfo({ open: false })} />
     </div>
   );
 }

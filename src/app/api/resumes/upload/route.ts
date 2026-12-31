@@ -4,6 +4,11 @@ import { db } from "@/lib/db";
 import { analyzeResumeWithGemini, hasGeminiKey } from "@/lib/gemini";
 import { MAX_RESUME_BYTES, parseResumeBuffer } from "@/lib/resume-parser";
 import { safeJsonParse } from "@/lib/utils";
+import {
+  assertAndIncrementUsage,
+  PlanLimitError,
+  planLimitResponse,
+} from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
   const user = await getApiAuthUser(req);
@@ -12,6 +17,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    await assertAndIncrementUsage(user.id, "resumesAnalyzed");
     const contentType = req.headers.get("content-type") ?? "";
     let fileName = "Pasted_Resume.txt";
     let mimeType = "text/plain";
@@ -136,6 +142,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitResponse(err);
     console.error("Resume upload error:", err);
     const message = err instanceof Error ? err.message : "Failed to analyze resume.";
     return NextResponse.json({ error: message }, { status: 400 });

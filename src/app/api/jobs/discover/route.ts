@@ -4,6 +4,11 @@ import { db } from "@/lib/db";
 import { runJobDiscovery } from "@/lib/job-discovery";
 import { safeJsonParse } from "@/lib/utils";
 import { discoverJobsSchema, type ResumeAnalysis } from "@/lib/validators";
+import {
+  assertAndIncrementUsage,
+  PlanLimitError,
+  planLimitResponse,
+} from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
   const user = await getApiAuthUser(req);
@@ -41,9 +46,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const entitlements = await assertAndIncrementUsage(user.id, "jobSearchesRun");
+    const planMaxJobs = entitlements.limits.maxJobsPerRun;
+    const effectiveMaxJobs =
+      planMaxJobs !== null ? Math.min(parsed.data.maxJobs, planMaxJobs) : parsed.data.maxJobs;
+
     const discovery = await runJobDiscovery({
       analysis,
       ...parsed.data,
+      maxJobs: effectiveMaxJobs,
     });
 
     const run = await db.jobSearchRun.create({
@@ -106,6 +117,7 @@ export async function POST(req: NextRequest) {
       })),
     });
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitResponse(err);
     console.error("Job discovery error:", err);
     return NextResponse.json({ error: "Failed to run live job discovery." }, { status: 500 });
   }

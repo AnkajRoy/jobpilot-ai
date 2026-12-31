@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import {
+  assertAndIncrementUsage,
+  PlanLimitError,
+  planLimitResponse,
+} from "@/lib/entitlements";
+import { BRAND } from "@/lib/brand";
 
 function escapeCsvCell(value: unknown): string {
   const str = String(value ?? "");
-  // Prevent CSV formula injection when opened in Excel/Sheets
   const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
@@ -16,6 +21,13 @@ export async function GET(req: NextRequest) {
   const user = await getApiAuthUser(req);
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
+  try {
+    await assertAndIncrementUsage(user.id, "exportData");
+  } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitResponse(err);
+    throw err;
   }
 
   const format = (req.nextUrl.searchParams.get("format") || "csv").toLowerCase();
@@ -40,6 +52,8 @@ export async function GET(req: NextRequest) {
 
   if (format === "json") {
     const payload = {
+      product: `${BRAND.productName} ${BRAND.endorsement}`,
+      website: BRAND.links.repo,
       exportedAt: new Date().toISOString(),
       total: applications.length,
       applications: applications.map((a) => ({

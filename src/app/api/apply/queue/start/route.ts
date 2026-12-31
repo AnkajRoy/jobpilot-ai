@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import {
+  assertAndIncrementUsage,
+  PlanLimitError,
+  planLimitResponse,
+} from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
   const user = await getApiAuthUser(req);
@@ -29,6 +34,11 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       );
+    }
+
+    const newAppsNeeded = queueCandidates.filter((j) => !j.application).length;
+    if (newAppsNeeded > 0) {
+      await assertAndIncrementUsage(user.id, "applicationsTracked", newAppsNeeded);
     }
 
     // Mark any prior running/paused sessions completed
@@ -85,6 +95,7 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitResponse(err);
     console.error("Start queue error:", err);
     return NextResponse.json({ error: "Unable to start sequential apply queue." }, { status: 500 });
   }

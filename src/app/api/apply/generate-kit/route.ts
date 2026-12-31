@@ -4,6 +4,11 @@ import { db } from "@/lib/db";
 import { generateApplicationKitWithGemini } from "@/lib/gemini";
 import { safeJsonParse } from "@/lib/utils";
 import { generateKitSchema, type ResumeAnalysis } from "@/lib/validators";
+import {
+  assertAndIncrementUsage,
+  PlanLimitError,
+  planLimitResponse,
+} from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
   const user = await getApiAuthUser(req);
@@ -52,6 +57,8 @@ export async function POST(req: NextRequest) {
         cached: true,
       });
     }
+
+    await assertAndIncrementUsage(user.id, "tailoredKitsGenerated");
 
     const analysis: ResumeAnalysis = activeResume
       ? safeJsonParse<ResumeAnalysis>(activeResume.parsedJson, {
@@ -143,6 +150,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ kit, source, cached: false });
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitResponse(err);
     console.error("Generate kit error:", err);
     return NextResponse.json({ error: "Could not generate tailored application kit." }, { status: 500 });
   }
