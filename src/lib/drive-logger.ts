@@ -5,10 +5,17 @@ import { normalizePlanTier } from "./plans";
 export type DriveEventType =
   | "SIGNUP"
   | "LOGIN"
+  | "LOGOUT"
+  | "FORCE_LOGOUT"
   | "RESUME_ANALYZED"
   | "JOB_SEARCH"
   | "APPLIED_JOB"
   | "LIMIT_HIT"
+  | "PAYMENT_SUBMITTED"
+  | "APPROVED"
+  | "REJECTED"
+  | "BLOCKED"
+  | "UNBLOCKED"
   | "FEEDBACK";
 
 export interface DriveLoggerConfig {
@@ -348,14 +355,30 @@ export async function appendActivityLog(params: {
 }
 
 export function logUserEventAsync(params: {
-  userId: string;
+  userId?: string | null;
   event: DriveEventType;
   email: string;
   phone?: string | null;
   details: string;
 }) {
-  if (!getDriveLoggerConfig().configured) return;
   void (async () => {
+    try {
+      await db.userActivityLog.create({
+        data: {
+          userId: params.userId ?? null,
+          email: params.email,
+          event: params.event,
+          details: params.details.slice(0, 500),
+        },
+      });
+    } catch (err) {
+      console.warn(
+        "[activity-log] DB log error:",
+        err instanceof Error ? err.message : err
+      );
+    }
+
+    if (!getDriveLoggerConfig().configured || !params.userId) return;
     try {
       await Promise.all([
         upsertUserRowInSheet(params.userId),

@@ -21,17 +21,62 @@ model User {
   lastLoginAt     DateTime?
   isReturningUser Boolean              @default(false)
   signupSource    String?
+  // Security, Force Logout & Owner Approval Gate
+  sessionVersion  Int                  @default(1)
+  isBlocked       Boolean              @default(false)
+  blockReason     String?
+  approvalStatus  String               @default("AUTO_APPROVED_LAUNCH") // AUTO_APPROVED_LAUNCH | PENDING_APPROVAL | APPROVED | REJECTED
+  paymentRef      String?
+  approvedAt      DateTime?
+  rejectedAt      DateTime?
+  lastSeenAt      DateTime?
+  lastIp          String?
+  lastUserAgent   String?
   createdAt       DateTime             @default(now())
 
-  resumes       Resume[]
-  profile       CandidateProfile?
-  searchRuns    JobSearchRun[]
-  jobListings   JobListing[]
-  applications  Application[]
-  queueSessions ApplyQueueSession[]
-  subscriptions Subscription[]
-  transactions  PaymentTransaction[]
-  usageCounters UsageCounter[]
+  resumes         Resume[]
+  profile         CandidateProfile?
+  searchRuns      JobSearchRun[]
+  jobListings     JobListing[]
+  applications    Application[]
+  queueSessions   ApplyQueueSession[]
+  subscriptions   Subscription[]
+  transactions    PaymentTransaction[]
+  usageCounters   UsageCounter[]
+  activityLogs    UserActivityLog[]
+  siteVisits      SiteVisit[]
+}
+
+model SiteVisit {
+  id        String   @id @default(cuid())
+  path      String
+  visitorId String
+  userId    String?
+  referrer  String?
+  source    String   @default("direct")
+  device    String   @default("desktop")
+  createdAt DateTime @default(now())
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([visitorId])
+  @@index([source])
+}
+
+model UserActivityLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  email     String
+  event     String   // SIGNUP | LOGIN | LOGOUT | FORCE_LOGOUT | RESUME_ANALYZED | JOB_SEARCH | APPLIED_JOB | LIMIT_HIT | PAYMENT_SUBMITTED | APPROVED | REJECTED | BLOCKED | UNBLOCKED | FEEDBACK
+  details   String   @default("")
+  createdAt DateTime @default(now())
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([event])
+  @@index([userId])
 }
 
 model Resume {
@@ -157,10 +202,10 @@ model ApplyQueueSession {
 model Subscription {
   id                     String               @id @default(cuid())
   userId                 String
-  planTier               String               // FREE | PRO | CAREER_MAX
-  billingCycle           String               @default("MONTHLY") // MONTHLY | YEARLY
-  status                 String               @default("ACTIVE") // ACTIVE | TRIALING | PAST_DUE | CANCELLED | EXPIRED
-  provider               String               @default("RAZORPAY") // RAZORPAY | MANUAL | MOCK
+  planTier               String
+  billingCycle           String               @default("MONTHLY")
+  status                 String               @default("ACTIVE")
+  provider               String               @default("RAZORPAY")
   providerCustomerId     String               @default("")
   providerSubscriptionId String               @default("")
   amountInr              Int                  @default(0)
@@ -185,7 +230,7 @@ model PaymentTransaction {
   providerPaymentId String        @default("")
   amountInr         Int           @default(0)
   currency          String        @default("INR")
-  status            String        @default("CREATED") // CREATED | CAPTURED | FAILED | REFUNDED
+  status            String        @default("CREATED")
   receiptUrl        String        @default("")
   metaJson          String        @default("{}")
   createdAt         DateTime      @default(now())
@@ -199,7 +244,7 @@ model PaymentTransaction {
 model UsageCounter {
   id                    String   @id @default(cuid())
   userId                String
-  periodKey             String   // e.g. "2026-12"
+  periodKey             String
   resumesAnalyzed       Int      @default(0)
   jobSearchesRun        Int      @default(0)
   tailoredKitsGenerated Int      @default(0)

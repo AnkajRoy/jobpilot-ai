@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
   createSessionToken,
+  extractClientIp,
   getSessionCookieOptions,
   hashPassword,
   isConfiguredAdminEmail,
   sanitizeSignupSource,
 } from "@/lib/auth";
+import { getDefaultSignupApprovalStatus } from "@/lib/approval-gate";
 import { logUserEventAsync } from "@/lib/drive-logger";
 import { sendNewSignupAlertAsync } from "@/lib/notify";
 import { signupSchema } from "@/lib/validators";
@@ -36,6 +38,7 @@ export async function POST(req: NextRequest) {
       parsed.data.signupSource || req.cookies.get("jobpilot_ref")?.value
     );
     const role = isConfiguredAdminEmail(email) ? "ADMIN" : "USER";
+    const approvalStatus = role === "ADMIN" ? "APPROVED" : getDefaultSignupApprovalStatus();
     const passwordHash = await hashPassword(parsed.data.password);
     const now = new Date();
 
@@ -49,8 +52,13 @@ export async function POST(req: NextRequest) {
         role,
         loginCount: 1,
         lastLoginAt: now,
+        lastSeenAt: now,
+        lastIp: extractClientIp(req),
+        lastUserAgent: req.headers.get("user-agent")?.slice(0, 240),
         isReturningUser: false,
         signupSource,
+        sessionVersion: 1,
+        approvalStatus,
         profile: {
           create: {
             fullName: parsed.data.name,
@@ -70,16 +78,17 @@ export async function POST(req: NextRequest) {
         loginCount: true,
         isReturningUser: true,
         signupSource: true,
+        sessionVersion: true,
+        approvalStatus: true,
       },
     });
 
-    // Fire-and-forget Google Sheets + optional email alert
     logUserEventAsync({
       userId: user.id,
       event: "SIGNUP",
       email: user.email,
       phone: user.phone,
-      details: `New signup via ${signupSource} (${role})`,
+      details: `New signup via ${signupSource} (${approvalStatus})`,
     });
     sendNewSignupAlertAsync({
       name: user.name,

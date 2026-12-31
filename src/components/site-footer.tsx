@@ -84,7 +84,16 @@ export function SiteFooter() {
 
         <div className="pt-6 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
           <p>© {new Date().getFullYear()} {BRAND.companyName} ({BRAND.handle}). All rights reserved.</p>
-          <p>Built with Next.js, Gemini API, Prisma & Playwright • Human-in-the-loop apply</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <p>Built with Next.js, Gemini API, Prisma & Playwright • Human-in-the-loop apply</p>
+            <span className="hidden sm:inline text-border">•</span>
+            <Link
+              href="/owner/login"
+              className="text-muted-foreground/70 hover:text-cyan-400 transition-colors underline-offset-4 hover:underline"
+            >
+              Owner Login
+            </Link>
+          </div>
         </div>
       </div>
     </footer>

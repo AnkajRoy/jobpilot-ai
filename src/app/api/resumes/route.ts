@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getApiAuthUser } from "@/lib/auth";
+import { checkApiAuthWithReason } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hasGeminiKey } from "@/lib/gemini";
 import { safeJsonParse } from "@/lib/utils";
 import type { ResumeAnalysis } from "@/lib/validators";
 
 export async function GET(req: NextRequest) {
-  const user = await getApiAuthUser(req);
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const auth = await checkApiAuthWithReason(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const user = auth.user;
 
   const [resumes, profile] = await Promise.all([
     db.resume.findMany({

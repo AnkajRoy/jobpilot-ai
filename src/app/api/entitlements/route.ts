@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getApiAuthUser } from "@/lib/auth";
+import { checkApiAuthWithReason } from "@/lib/auth";
 import { getUserEntitlements } from "@/lib/entitlements";
 
 export async function GET(req: NextRequest) {
-  const user = await getApiAuthUser(req);
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const auth = await checkApiAuthWithReason(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const user = auth.user;
   const entitlements = await getUserEntitlements(user.id);
   return NextResponse.json({ entitlements });
 }

@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getApiAuthUser } from "@/lib/auth";
+import { checkApiAuthWithReason } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { safeJsonParse } from "@/lib/utils";
 import { candidateProfileUpdateSchema } from "@/lib/validators";
 
 export async function PATCH(req: NextRequest) {
-  const user = await getApiAuthUser(req);
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const auth = await checkApiAuthWithReason(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const user = auth.user;
 
   try {
     const body = await req.json();

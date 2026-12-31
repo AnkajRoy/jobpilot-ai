@@ -2,12 +2,14 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   createSessionToken,
+  extractClientIp,
   getSessionCookieOptions,
   hashPassword,
   isConfiguredAdminEmail,
   isGoogleOAuthConfigured,
   sanitizeSignupSource,
 } from "@/lib/auth";
+import { getDefaultSignupApprovalStatus } from "@/lib/approval-gate";
 import { db } from "@/lib/db";
 import { logUserEventAsync } from "@/lib/drive-logger";
 import { sendNewSignupAlertAsync } from "@/lib/notify";
@@ -69,7 +71,13 @@ export async function GET(req: NextRequest) {
     }
 
     const email = profile.email.toLowerCase();
+    const clientIp = extractClientIp(req);
+    const userAgent = req.headers.get("user-agent")?.slice(0, 240) ?? null;
     const existing = await db.user.findUnique({ where: { email } });
+    if (existing?.isBlocked) {
+      return NextResponse.redirect(new URL("/login?error=account_blocked", origin));
+    }
+
     let user;
     let isNew = false;
 
@@ -77,6 +85,7 @@ export async function GET(req: NextRequest) {
       isNew = true;
       const signupSource = sanitizeSignupSource(req.cookies.get("jobpilot_ref")?.value);
       const role = isConfiguredAdminEmail(email) ? "ADMIN" : "USER";
+      const approvalStatus = role === "ADMIN" ? "APPROVED" : getDefaultSignupApprovalStatus();
       const passwordHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
       user = await db.user.create({
         data: {
@@ -87,8 +96,13 @@ export async function GET(req: NextRequest) {
           role,
           loginCount: 1,
           lastLoginAt: new Date(),
+          lastSeenAt: new Date(),
+          lastIp: clientIp,
+          lastUserAgent: userAgent,
           isReturningUser: false,
           signupSource,
+          sessionVersion: 1,
+          approvalStatus,
           profile: {
             create: {
               fullName: profile.name?.trim() || email.split("@")[0],
@@ -103,9 +117,12 @@ export async function GET(req: NextRequest) {
         data: {
           loginCount: existing.loginCount + 1,
           lastLoginAt: new Date(),
+          lastSeenAt: new Date(),
+          lastIp: clientIp,
+          lastUserAgent: userAgent,
           isReturningUser: true,
           ...(isConfiguredAdminEmail(email) && existing.role !== "ADMIN"
-            ? { role: "ADMIN" }
+            ? { role: "ADMIN", approvalStatus: "APPROVED" }
             : {}),
         },
       });
@@ -117,7 +134,7 @@ export async function GET(req: NextRequest) {
       email: user.email,
       phone: user.phone,
       details: isNew
-        ? `Google Sign-In signup via ${user.signupSource || "direct"}`
+        ? `Google Sign-In signup via ${user.signupSource || "direct"} (${user.approvalStatus})`
         : `Google Sign-In returning login #${user.loginCount}`,
     });
     if (isNew) {
@@ -134,6 +151,7 @@ export async function GET(req: NextRequest) {
       email: user.email,
       name: user.name,
       isGuest: false,
+      sessionVersion: user.sessionVersion,
     });
     const opts = getSessionCookieOptions(req);
     const res = NextResponse.redirect(new URL("/dashboard", origin));

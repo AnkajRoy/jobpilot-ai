@@ -1,0 +1,95 @@
+name: Deploy JobPilot AI to Cloud Run
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate Prisma, TypeScript & Lint
+        env:
+          DATABASE_URL: "file:./dev.db"
+        run: |
+          npx prisma validate
+          npx prisma generate
+          npx tsc --noEmit
+          npm run lint
+
+      - name: Build Next.js standalone bundle
+        env:
+          DATABASE_URL: "file:./dev.db"
+        run: |
+          npm run build
+          mkdir -p .deploy/prisma .deploy/.next
+          cp -r .next/standalone/. .deploy/
+          rm -f .deploy/.env .deploy/.env.*
+          cp -r .next/static .deploy/.next/static
+          cp -r public .deploy/public
+          cp scripts/start-prod.mjs .deploy/start-prod.mjs
+          printf "web: node start-prod.mjs\n" > .deploy/Procfile
+          DATABASE_URL="file:./template.db" npx prisma db push --skip-generate
+          cp prisma/template.db .deploy/prisma/template.db
+
+      - name: Authenticate to Google Cloud
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Deploy to Cloud Run
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: jobpilot-ai
+          region: asia-east1
+          source: ./.deploy
+          env_vars: |
+            DATABASE_URL=${{ secrets.DATABASE_URL || 'file:/tmp/jobpilot.db' }}
+            AUTH_SECRET=${{ secrets.AUTH_SECRET }}
+            OWNER_EMAIL=${{ secrets.OWNER_EMAIL }}
+            OWNER_PASSWORD=${{ secrets.OWNER_PASSWORD }}
+            OWNER_PASSWORD_HASH=${{ secrets.OWNER_PASSWORD_HASH }}
+            OWNER_SESSION_SECRET=${{ secrets.OWNER_SESSION_SECRET }}
+            APPROVAL_GATE_STARTS_AT=2027-01-07T23:59:59+05:30
+            APPROVAL_GATE_MODE=auto
+            LAUNCH_FREE_MODE=true
+            LAUNCH_FREE_ENDS_AT=2027-01-07T23:59:59+05:30
+            LAUNCH_MAX_APPLICATIONS_PER_USER=10
+            LAUNCH_MAX_RESUMES_PER_USER=2
+            LAUNCH_MAX_JOB_SEARCHES_PER_USER=3
+            LAUNCH_MAX_TAILORED_KITS_PER_USER=10
+            GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+            GEMINI_MODEL=gemini-2.5-flash
+            ADMIN_EMAIL=${{ secrets.ADMIN_EMAIL }}
+            GOOGLE_SHEET_ID=${{ secrets.GOOGLE_SHEET_ID }}
+            GOOGLE_SERVICE_ACCOUNT_EMAIL=${{ secrets.GOOGLE_SERVICE_ACCOUNT_EMAIL }}
+            GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY=${{ secrets.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY }}
+            GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }}
+            GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}
+            RAZORPAY_KEY_ID=${{ secrets.RAZORPAY_KEY_ID }}
+            RAZORPAY_KEY_SECRET=${{ secrets.RAZORPAY_KEY_SECRET }}
+            RAZORPAY_WEBHOOK_SECRET=${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
+            BILLING_MODE=${{ secrets.BILLING_MODE || 'mock' }}
+            NOTIFY_ON_NEW_SIGNUP=true
+            RESEND_API_KEY=${{ secrets.RESEND_API_KEY }}
+            ALERT_TO_EMAIL=${{ secrets.ALERT_TO_EMAIL }}

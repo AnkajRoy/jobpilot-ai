@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
   createSessionToken,
+  extractClientIp,
   getSessionCookieOptions,
   isConfiguredAdminEmail,
   verifyPassword,
@@ -26,12 +27,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    const nextLoginCount = found.loginCount + 1;
+    if (found.isBlocked) {
+      return NextResponse.json(
+        {
+          code: "ACCOUNT_BLOCKED",
+          error: found.blockReason || "Your account has been suspended by the administrator.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const now = new Date();
     const updated = await db.user.update({
       where: { id: found.id },
       data: {
-        loginCount: nextLoginCount,
-        lastLoginAt: new Date(),
+        loginCount: found.loginCount + 1,
+        lastLoginAt: now,
+        lastSeenAt: now,
+        lastIp: extractClientIp(req),
+        lastUserAgent: req.headers.get("user-agent")?.slice(0, 240),
         isReturningUser: true,
         ...(isConfiguredAdminEmail(found.email) && found.role !== "ADMIN"
           ? { role: "ADMIN" }
@@ -48,6 +62,8 @@ export async function POST(req: NextRequest) {
         loginCount: true,
         isReturningUser: true,
         signupSource: true,
+        sessionVersion: true,
+        approvalStatus: true,
       },
     });
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getApiAuthUser } from "@/lib/auth";
+import { approvalBlockedResponse, checkApiAuthWithReason } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { runJobDiscovery } from "@/lib/job-discovery";
 import { logUserEventAsync } from "@/lib/drive-logger";
@@ -13,10 +13,10 @@ import {
 } from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
-  const user = await getApiAuthUser(req);
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const { user, errorResponse } = await checkApiAuthWithReason(req);
+  if (errorResponse) return errorResponse;
+  const blocked = approvalBlockedResponse(user);
+  if (blocked) return blocked;
 
   if (user.isGuest) {
     return NextResponse.json({

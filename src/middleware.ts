@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export function middleware(req: NextRequest) {
+  if (req.nextUrl.pathname === "/owner") {
+    const ownerCookie = req.cookies.get("owner_session")?.value;
+    if (!ownerCookie) {
+      return NextResponse.redirect(new URL("/owner/login", req.url));
+    }
+    return NextResponse.next();
+  }
+
   const ref = req.nextUrl.searchParams.get("ref");
   if (!ref) return NextResponse.next();
 
@@ -22,5 +30,5 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/login", "/signup", "/pricing"],
+  matcher: ["/", "/login", "/signup", "/pricing", "/owner"],
 };

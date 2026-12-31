@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
 import { LaunchBanner } from "@/components/launch-banner";
+import { VisitTracker } from "@/components/visit-tracker";
 import "./globals.css";
 
 export const dynamic = "force-dynamic";
@@ -90,6 +91,7 @@ export default function RootLayout({
         />
       </head>
       <body className="font-sans min-h-screen">
+        <VisitTracker />
         <LaunchBanner />
         {children}
         <Toaster position="bottom-right" richColors closeButton />

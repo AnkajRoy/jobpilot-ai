@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getApiAuthUser } from "@/lib/auth";
+import { checkApiAuthWithReason } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DEMO_STATIC_JOBS } from "@/lib/guest-preview";
 import { safeJsonParse } from "@/lib/utils";
 
 export async function GET(req: NextRequest) {
-  const user = await getApiAuthUser(req);
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const auth = await checkApiAuthWithReason(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const user = auth.user;
 
   const sp = req.nextUrl.searchParams;
   const source = sp.get("source")?.trim() || "";

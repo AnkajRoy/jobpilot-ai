@@ -1,8 +1,9 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "./db";
+import { isUserApprovalBlocked } from "./approval-gate";
 import { normalizePlanTier, type PlanTier } from "./plans";
 
 export const SESSION_COOKIE_NAME = "jobpilot_session";
@@ -22,6 +23,12 @@ export interface AuthUser {
   lastLoginAt: Date | null;
   isReturningUser: boolean;
   signupSource: string | null;
+  sessionVersion: number;
+  isBlocked: boolean;
+  blockReason: string | null;
+  approvalStatus: string;
+  paymentRef: string | null;
+  lastSeenAt: Date | null;
   createdAt: Date;
 }
 
@@ -38,6 +45,12 @@ export const STATIC_GUEST_USER: AuthUser = {
   lastLoginAt: new Date(),
   isReturningUser: false,
   signupSource: "demo",
+  sessionVersion: 1,
+  isBlocked: false,
+  blockReason: null,
+  approvalStatus: "AUTO_APPROVED_LAUNCH",
+  paymentRef: null,
+  lastSeenAt: new Date(),
   createdAt: new Date("2026-12-30T00:00:00Z"),
 };
 
@@ -76,6 +89,7 @@ interface SessionPayload {
   email: string;
   name: string;
   isGuest: boolean;
+  sv?: number; // sessionVersion for instant force-logout revocation
   exp: number;
 }
 
@@ -91,12 +105,14 @@ export function createSessionToken(user: {
   email: string;
   name: string;
   isGuest: boolean;
+  sessionVersion?: number;
 }): string {
   const payload: SessionPayload = {
     uid: user.id,
     email: user.email,
     name: user.name,
     isGuest: user.isGuest,
+    sv: user.sessionVersion ?? 1,
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -160,6 +176,12 @@ function hydrateUser(user: {
   lastLoginAt: Date | null;
   isReturningUser: boolean;
   signupSource: string | null;
+  sessionVersion: number;
+  isBlocked: boolean;
+  blockReason: string | null;
+  approvalStatus: string;
+  paymentRef: string | null;
+  lastSeenAt: Date | null;
   createdAt: Date;
 }): AuthUser {
   const role: "USER" | "ADMIN" =
@@ -192,8 +214,38 @@ const USER_SELECT = {
   lastLoginAt: true,
   isReturningUser: true,
   signupSource: true,
+  sessionVersion: true,
+  isBlocked: true,
+  blockReason: true,
+  approvalStatus: true,
+  paymentRef: true,
+  lastSeenAt: true,
   createdAt: true,
 } as const;
+
+export function extractClientIp(req: NextRequest): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim().slice(0, 64);
+  return req.headers.get("x-real-ip")?.trim().slice(0, 64) || "unknown";
+}
+
+function touchLastSeenAsync(userId: string, lastSeenAt: Date | null, req?: NextRequest) {
+  const now = Date.now();
+  // Throttle DB heartbeat to once every 60 seconds per user
+  if (lastSeenAt && now - lastSeenAt.getTime() < 60_000) return;
+  const ip = req ? extractClientIp(req) : undefined;
+  const ua = req?.headers.get("user-agent")?.slice(0, 240);
+  void db.user
+    .update({
+      where: { id: userId },
+      data: {
+        lastSeenAt: new Date(now),
+        ...(ip ? { lastIp: ip } : {}),
+        ...(ua ? { lastUserAgent: ua } : {}),
+      },
+    })
+    .catch(() => {});
+}
 
 export async function getSessionUser(): Promise<AuthUser | null> {
   const cookieStore = await cookies();
@@ -209,7 +261,14 @@ export async function getSessionUser(): Promise<AuthUser | null> {
     where: { id: payload.uid },
     select: USER_SELECT,
   });
-  return user ? hydrateUser(user) : null;
+  if (!user) return null;
+
+  // Instant Force Logout & Block check
+  if (user.isBlocked) return null;
+  if ((payload.sv ?? 1) !== user.sessionVersion) return null;
+
+  touchLastSeenAsync(user.id, user.lastSeenAt);
+  return hydrateUser(user);
 }
 
 export async function getApiAuthUser(req: NextRequest): Promise<AuthUser | null> {
@@ -222,7 +281,8 @@ export async function getApiAuthUser(req: NextRequest): Promise<AuthUser | null>
       where: { id: targetUserId },
       select: USER_SELECT,
     });
-    return user ? hydrateUser(user) : null;
+    if (!user || user.isBlocked) return null;
+    return hydrateUser(user);
   }
 
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -237,7 +297,130 @@ export async function getApiAuthUser(req: NextRequest): Promise<AuthUser | null>
     where: { id: payload.uid },
     select: USER_SELECT,
   });
-  return user ? hydrateUser(user) : null;
+  if (!user) return null;
+
+  // Instant Force Logout & Block check
+  if (user.isBlocked) return null;
+  if ((payload.sv ?? 1) !== user.sessionVersion) return null;
+
+  touchLastSeenAsync(user.id, user.lastSeenAt, req);
+  return hydrateUser(user);
+}
+
+/**
+ * Returns structured 401/403 NextResponse when a user's session was revoked, blocked, or awaits approval.
+ */
+export async function checkApiAuthWithReason(req: NextRequest): Promise<
+  | { user: AuthUser; errorResponse: null }
+  | { user: null; errorResponse: NextResponse }
+> {
+  const workerToken = process.env.WORKER_API_TOKEN?.trim();
+  const authHeader = req.headers.get("authorization");
+  if (workerToken && authHeader === `Bearer ${workerToken}`) {
+    const targetUserId = req.headers.get("x-jobpilot-user-id");
+    if (!targetUserId) {
+      return {
+        user: null,
+        errorResponse: NextResponse.json({ error: "Authentication required." }, { status: 401 }),
+      };
+    }
+    const user = await db.user.findUnique({
+      where: { id: targetUserId },
+      select: USER_SELECT,
+    });
+    if (!user) {
+      return {
+        user: null,
+        errorResponse: NextResponse.json({ error: "Authentication required." }, { status: 401 }),
+      };
+    }
+    if (user.isBlocked) {
+      return {
+        user: null,
+        errorResponse: NextResponse.json(
+          {
+            code: "ACCOUNT_BLOCKED",
+            error: user.blockReason || "Your account has been suspended by the administrator.",
+          },
+          { status: 403 }
+        ),
+      };
+    }
+    return { user: hydrateUser(user), errorResponse: null };
+  }
+
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const payload = verifySessionToken(token);
+  if (!payload) {
+    return {
+      user: null,
+      errorResponse: NextResponse.json({ error: "Authentication required." }, { status: 401 }),
+    };
+  }
+
+  if (payload.isGuest && payload.uid === DEMO_GUEST_ID) {
+    return { user: STATIC_GUEST_USER, errorResponse: null };
+  }
+
+  const user = await db.user.findUnique({
+    where: { id: payload.uid },
+    select: USER_SELECT,
+  });
+
+  if (!user) {
+    return {
+      user: null,
+      errorResponse: NextResponse.json({ error: "Authentication required." }, { status: 401 }),
+    };
+  }
+
+  if (user.isBlocked) {
+    const opts = getSessionCookieOptions(req);
+    const res = NextResponse.json(
+      {
+        code: "ACCOUNT_BLOCKED",
+        error: user.blockReason || "Your account has been suspended by the administrator.",
+      },
+      { status: 403 }
+    );
+    res.cookies.set(opts.name, "", { ...opts, maxAge: 0 });
+    return { user: null, errorResponse: res };
+  }
+
+  if ((payload.sv ?? 1) !== user.sessionVersion) {
+    const opts = getSessionCookieOptions(req);
+    const res = NextResponse.json(
+      {
+        code: "SESSION_REVOKED",
+        message: "You were signed out by the administrator.",
+        error: "You were signed out by the administrator.",
+      },
+      { status: 401 }
+    );
+    res.cookies.set(opts.name, "", { ...opts, maxAge: 0 });
+    return { user: null, errorResponse: res };
+  }
+
+  touchLastSeenAsync(user.id, user.lastSeenAt, req);
+  return { user: hydrateUser(user), errorResponse: null };
+}
+
+export function approvalBlockedResponse(user: AuthUser): NextResponse | null {
+  if (user.isGuest || user.role === "ADMIN") return null;
+  if (isUserApprovalBlocked(user.approvalStatus)) {
+    return NextResponse.json(
+      {
+        code: "APPROVAL_REQUIRED",
+        status: user.approvalStatus,
+        error:
+          user.approvalStatus === "REJECTED"
+            ? "Your payment approval request was declined. Please contact support or submit a valid payment reference."
+            : "Your account is awaiting Owner approval. Submit your UPI UTR / Razorpay Payment ID to unlock access.",
+      },
+      { status: 403 }
+    );
+  }
+  return null;
 }
 
 export function sanitizeSignupSource(raw: string | null | undefined): string {

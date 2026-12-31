@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BrandLogo } from "@/components/BrandLogo";
+import { PendingApprovalScreen } from "@/components/pending-approval";
 
 interface NavItem {
   href: string;
@@ -53,6 +54,8 @@ interface AppShellProps {
     isGuest?: boolean;
     role?: string;
     planTier?: string;
+    approvalStatus?: string;
+    paymentRef?: string | null;
   } | null;
 }
 
@@ -63,6 +66,13 @@ export function AppShell({ children, user }: AppShellProps) {
 
   const planTier = user?.planTier ?? "FREE";
   const isAdmin = user?.role === "ADMIN";
+  const approvalBlocked =
+    Boolean(user) &&
+    !user?.isGuest &&
+    !isAdmin &&
+    pathname !== "/pricing" &&
+    pathname !== "/billing" &&
+    (user?.approvalStatus === "PENDING_APPROVAL" || user?.approvalStatus === "REJECTED");
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -70,6 +80,16 @@ export function AppShell({ children, user }: AppShellProps) {
     router.push("/login");
     router.refresh();
   };
+
+  if (approvalBlocked && user) {
+    return (
+      <PendingApprovalScreen
+        email={user.email}
+        status={user.approvalStatus ?? "PENDING_APPROVAL"}
+        existingRef={user.paymentRef ?? null}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col lg:flex-row">
