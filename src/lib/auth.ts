@@ -3,18 +3,35 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { db } from "./db";
+import { normalizePlanTier, type PlanTier } from "./plans";
 
 export const SESSION_COOKIE_NAME = "jobpilot_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14; // 14 days
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  isGuest: boolean;
+  role: "USER" | "ADMIN";
+  planTier: PlanTier;
+  planExpiresAt: Date | null;
+  createdAt: Date;
+}
+
 function getAuthSecret(): string {
   const configured = process.env.AUTH_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
-  // Deterministic fallback derived for local zero-config dev only; never log it.
   return crypto
     .createHash("sha256")
     .update(`jobpilot-local-dev-${process.env.DATABASE_URL ?? "sqlite"}`)
     .digest("hex");
+}
+
+export function isConfiguredAdminEmail(email: string): boolean {
+  const configured = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (!configured) return false;
+  return email.trim().toLowerCase() === configured;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -101,7 +118,46 @@ export function getSessionCookieOptions(req?: NextRequest) {
   };
 }
 
-export async function getSessionUser() {
+function hydrateUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  isGuest: boolean;
+  role: string;
+  planTier: string;
+  planExpiresAt: Date | null;
+  createdAt: Date;
+}): AuthUser {
+  const role: "USER" | "ADMIN" =
+    user.role === "ADMIN" || isConfiguredAdminEmail(user.email) ? "ADMIN" : "USER";
+  let planTier = normalizePlanTier(user.planTier);
+  // Gracefully downgrade expired paid plans in memory until webhook/renewal updates DB
+  if (
+    planTier !== "FREE" &&
+    user.planExpiresAt &&
+    user.planExpiresAt.getTime() < Date.now()
+  ) {
+    planTier = "FREE";
+  }
+  return {
+    ...user,
+    role,
+    planTier,
+  };
+}
+
+const USER_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  isGuest: true,
+  role: true,
+  planTier: true,
+  planExpiresAt: true,
+  createdAt: true,
+} as const;
+
+export async function getSessionUser(): Promise<AuthUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const payload = verifySessionToken(token);
@@ -109,48 +165,29 @@ export async function getSessionUser() {
 
   const user = await db.user.findUnique({
     where: { id: payload.uid },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      isGuest: true,
-      createdAt: true,
-    },
+    select: USER_SELECT,
   });
-  return user;
+  return user ? hydrateUser(user) : null;
 }
 
-export async function getApiAuthUser(req: NextRequest) {
-  // Support optional companion Playwright worker bearer token scoped to a user ID header
+export async function getApiAuthUser(req: NextRequest): Promise<AuthUser | null> {
   const workerToken = process.env.WORKER_API_TOKEN?.trim();
   const authHeader = req.headers.get("authorization");
   if (workerToken && authHeader === `Bearer ${workerToken}`) {
     const targetUserId = req.headers.get("x-jobpilot-user-id");
-    if (targetUserId) {
-      return db.user.findUnique({
-        where: { id: targetUserId },
-        select: { id: true, email: true, name: true, isGuest: true, createdAt: true },
-      });
-    }
-    return db.user.findFirst({
-      orderBy: { createdAt: "desc" },
-      select: { id: true, email: true, name: true, isGuest: true, createdAt: true },
-    });
+    const user = targetUserId
+      ? await db.user.findUnique({ where: { id: targetUserId }, select: USER_SELECT })
+      : await db.user.findFirst({ orderBy: { createdAt: "desc" }, select: USER_SELECT });
+    return user ? hydrateUser(user) : null;
   }
 
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   const payload = verifySessionToken(token);
   if (!payload) return null;
 
-  return db.user.findUnique({
+  const user = await db.user.findUnique({
     where: { id: payload.uid },
-    select: { id: true, email: true, name: true, isGuest: true, createdAt: true },
+    select: USER_SELECT,
   });
-}
-
-export function extractCookieHeaderFromNextResponse(token: string) {
-  return {
-    ...getSessionCookieOptions(),
-    value: token,
-  };
+  return user ? hydrateUser(user) : null;
 }
