@@ -2,6 +2,7 @@
 
 **AI Job Hunting & Sequential Application Web App** built with Next.js (App Router, TypeScript), Tailwind CSS, Prisma ORM (PostgreSQL / SQLite), Google Gemini API (`@google/genai`), and an optional human-in-the-loop Playwright companion worker.
 
+- **Live App (Google Cloud Run):** https://jobpilot-ai-27247012938.asia-east1.run.app
 - **GitHub Repository:** https://github.com/AnkajRoy/jobpilot-ai
 
 ---
