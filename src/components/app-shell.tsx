@@ -4,21 +4,25 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Briefcase,
   CheckCircle2,
   Compass,
+  CreditCard,
+  Crown,
   FileText,
   Home,
   LogOut,
   Menu,
   Play,
-  Sparkles,
+  Settings,
+  Shield,
   X,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BrandLogo } from "@/components/BrandLogo";
 
 interface NavItem {
   href: string;
@@ -27,7 +31,7 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const PRIMARY_NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", shortLabel: "Home", icon: Home },
   { href: "/resume", label: "Resume & Profile", shortLabel: "Resume", icon: FileText },
   { href: "/jobs", label: "Discover Jobs", shortLabel: "Jobs", icon: Compass },
@@ -35,15 +39,30 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/applications", label: "Applied Tracker", shortLabel: "Applied", icon: CheckCircle2 },
 ];
 
+const SECONDARY_NAV: NavItem[] = [
+  { href: "/pricing", label: "Plans & Pricing", shortLabel: "Pricing", icon: Crown },
+  { href: "/billing", label: "Billing & Receipts", shortLabel: "Billing", icon: CreditCard },
+  { href: "/settings", label: "Settings & Usage", shortLabel: "Settings", icon: Settings },
+];
+
 interface AppShellProps {
   children: React.ReactNode;
-  user: { name: string; email: string; isGuest?: boolean } | null;
+  user: {
+    name: string;
+    email: string;
+    isGuest?: boolean;
+    role?: string;
+    planTier?: string;
+  } | null;
 }
 
 export function AppShell({ children, user }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
+
+  const planTier = user?.planTier ?? "FREE";
+  const isAdmin = user?.role === "ADMIN";
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -55,19 +74,15 @@ export function AppShell({ children, user }: AppShellProps) {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-border bg-card/60 backdrop-blur">
-        <div className="flex items-center gap-2.5 px-5 h-16 border-b border-border">
-          <div className="h-9 w-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="font-bold text-base tracking-tight truncate">JobPilot AI</p>
-            <p className="text-[11px] text-muted-foreground truncate">Sequential Apply Copilot</p>
-          </div>
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-border bg-card/70 backdrop-blur">
+        <div className="flex items-center px-5 h-16 border-b border-border">
+          <Link href="/dashboard" className="min-w-0">
+            <BrandLogo variant="full" size={34} />
+          </Link>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1">
-          {NAV_ITEMS.map((item) => {
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          {PRIMARY_NAV.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             const Icon = item.icon;
             return (
@@ -75,9 +90,9 @@ export function AppShell({ children, user }: AppShellProps) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors min-h-[44px]",
+                  "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all min-h-[42px]",
                   active
-                    ? "bg-primary text-primary-foreground shadow-sm"
+                    ? "bg-brand-gradient text-slate-950 font-semibold shadow-sm shadow-cyan-500/20"
                     : "text-muted-foreground hover:bg-secondary hover:text-foreground"
                 )}
               >
@@ -86,15 +101,93 @@ export function AppShell({ children, user }: AppShellProps) {
               </Link>
             );
           })}
+
+          <div className="pt-4 mt-4 border-t border-border space-y-1">
+            <p className="px-3.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+              Account
+            </p>
+            {SECONDARY_NAV.map((item) => {
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors min-h-[40px]",
+                    active
+                      ? "bg-secondary text-foreground font-semibold"
+                      : "text-muted-foreground hover:bg-secondary/70 hover:text-foreground"
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+            {isAdmin && (
+              <Link
+                href="/admin"
+                className={cn(
+                  "flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors min-h-[40px]",
+                  pathname === "/admin"
+                    ? "bg-amber-500/15 text-amber-400 font-semibold"
+                    : "text-amber-500/90 hover:bg-amber-500/10"
+                )}
+              >
+                <Shield className="h-4 w-4 shrink-0" />
+                <span>Creator Admin</span>
+              </Link>
+            )}
+          </div>
         </nav>
 
-        <div className="p-3 border-t border-border space-y-2">
+        <div className="p-3 border-t border-border space-y-2.5">
+          {/* Compact Plan Card */}
+          <div className="rounded-xl border border-border bg-secondary/50 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Current Plan
+              </span>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                  planTier === "CAREER_MAX"
+                    ? "bg-amber-500/20 text-amber-400"
+                    : planTier === "PRO"
+                      ? "bg-cyan-500/20 text-cyan-400"
+                      : "bg-slate-500/20 text-muted-foreground"
+                )}
+              >
+                {planTier !== "FREE" && <Zap className="h-2.5 w-2.5" />}
+                {planTier.replace("_", " ")}
+              </span>
+            </div>
+            {planTier === "FREE" ? (
+              <Link href="/pricing" className="block">
+                <button
+                  type="button"
+                  className="w-full rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs py-1.5 transition-colors inline-flex items-center justify-center gap-1"
+                >
+                  <Zap className="h-3 w-3 fill-current" /> Upgrade to Pro
+                </button>
+              </Link>
+            ) : (
+              <Link
+                href="/billing"
+                className="text-[11px] text-cyan-500 hover:underline font-medium block"
+              >
+                Manage subscription →
+              </Link>
+            )}
+          </div>
+
           {user && (
-            <div className="px-3 py-2 rounded-xl bg-secondary/60">
+            <div className="px-2.5 py-1.5 rounded-xl">
               <div className="flex items-center gap-2">
                 <p className="text-xs font-semibold truncate">{user.name}</p>
                 {user.isGuest && (
-                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">
                     Demo
                   </span>
                 )}
@@ -102,6 +195,7 @@ export function AppShell({ children, user }: AppShellProps) {
               <p className="text-[11px] text-muted-foreground truncate">{user.email}</p>
             </div>
           )}
+
           <div className="flex items-center justify-between px-1">
             <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={handleLogout} className="text-muted-foreground">
@@ -114,18 +208,22 @@ export function AppShell({ children, user }: AppShellProps) {
 
       {/* Mobile Top Bar */}
       <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 h-14 border-b border-border bg-background/90 backdrop-blur">
-        <Link href="/dashboard" className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center">
-            <Briefcase className="h-4 w-4" />
-          </div>
-          <span className="font-bold text-sm tracking-tight">JobPilot AI</span>
+        <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
+          <BrandLogo variant="compact" size={28} />
           {user?.isGuest && (
-            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 shrink-0">
               Demo
             </span>
           )}
         </Link>
         <div className="flex items-center gap-1">
+          {planTier === "FREE" && (
+            <Link href="/pricing">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 text-slate-950 px-2.5 py-1 text-[10px] font-bold">
+                <Zap className="h-2.5 w-2.5 fill-current" /> Pro
+              </span>
+            </Link>
+          )}
           <ThemeToggle />
           <Button
             variant="ghost"
@@ -140,26 +238,31 @@ export function AppShell({ children, user }: AppShellProps) {
 
       {/* Mobile Drawer */}
       {sidebarOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 bg-black/40" onClick={() => setSidebarOpen(false)}>
+        <div className="lg:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setSidebarOpen(false)}>
           <div
-            className="absolute right-0 top-0 bottom-0 w-64 bg-card border-l border-border p-4 flex flex-col justify-between"
+            className="absolute right-0 top-0 bottom-0 w-72 bg-card border-l border-border p-4 flex flex-col justify-between overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <span className="font-semibold">Menu</span>
+                <BrandLogo variant="compact" size={28} />
                 <Button variant="ghost" size="icon" onClick={() => setSidebarOpen(false)}>
                   <X className="h-4 w-4" />
                 </Button>
               </div>
               {user && (
-                <div className="p-3 rounded-xl bg-secondary/70">
-                  <p className="text-sm font-medium truncate">{user.name}</p>
+                <div className="p-3 rounded-xl bg-secondary/70 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold truncate">{user.name}</p>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400">
+                      {planTier.replace("_", " ")}
+                    </span>
+                  </div>
                   <p className="text-xs text-muted-foreground truncate">{user.email}</p>
                 </div>
               )}
               <nav className="space-y-1">
-                {NAV_ITEMS.map((item) => {
+                {[...PRIMARY_NAV, ...SECONDARY_NAV].map((item) => {
                   const active = pathname === item.href;
                   const Icon = item.icon;
                   return (
@@ -168,9 +271,9 @@ export function AppShell({ children, user }: AppShellProps) {
                       href={item.href}
                       onClick={() => setSidebarOpen(false)}
                       className={cn(
-                        "flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-medium min-h-[44px]",
+                        "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium min-h-[44px]",
                         active
-                          ? "bg-primary text-primary-foreground"
+                          ? "bg-brand-gradient text-slate-950 font-semibold"
                           : "text-foreground hover:bg-secondary"
                       )}
                     >
@@ -179,9 +282,19 @@ export function AppShell({ children, user }: AppShellProps) {
                     </Link>
                   );
                 })}
+                {isAdmin && (
+                  <Link
+                    href="/admin"
+                    onClick={() => setSidebarOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium min-h-[44px] text-amber-400 hover:bg-amber-500/10"
+                  >
+                    <Shield className="h-4 w-4" />
+                    Creator Admin
+                  </Link>
+                )}
               </nav>
             </div>
-            <Button variant="outline" onClick={handleLogout} className="w-full min-h-[44px]">
+            <Button variant="outline" onClick={handleLogout} className="w-full min-h-[44px] mt-4">
               <LogOut className="h-4 w-4" />
               Sign out
             </Button>
@@ -200,7 +313,7 @@ export function AppShell({ children, user }: AppShellProps) {
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur safe-area-bottom"
       >
         <div className="grid grid-cols-5 h-16">
-          {NAV_ITEMS.map((item) => {
+          {PRIMARY_NAV.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             const Icon = item.icon;
             return (
@@ -209,7 +322,7 @@ export function AppShell({ children, user }: AppShellProps) {
                 href={item.href}
                 className={cn(
                   "flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium min-h-[44px] transition-colors",
-                  active ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                  active ? "text-cyan-500 dark:text-cyan-400" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Icon className={cn("h-5 w-5", active && "stroke-[2.5]")} />

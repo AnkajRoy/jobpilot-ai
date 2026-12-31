@@ -3,13 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BrandLogo } from "@/components/BrandLogo";
+import { BRAND } from "@/lib/brand";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
@@ -66,26 +68,24 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
   return (
     <div className="min-h-screen gradient-mesh flex flex-col">
-      <header className="flex items-center justify-between px-4 sm:px-8 h-16">
-        <Link href="/" className="flex items-center gap-2.5 font-bold text-lg tracking-tight">
-          <div className="h-9 w-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          JobPilot AI
+      <header className="flex items-center justify-between px-4 sm:px-8 h-16 border-b border-border/50 bg-background/60 backdrop-blur">
+        <Link href="/">
+          <BrandLogo variant="full" size={34} />
         </Link>
         <ThemeToggle />
       </header>
 
       <div className="flex-1 flex items-center justify-center px-4 py-8">
-        <Card className="w-full max-w-md shadow-lg">
-          <CardHeader className="text-center">
-            <CardTitle className="text-2xl">
+        <Card className="w-full max-w-md shadow-2xl border-cyan-500/20">
+          <CardHeader className="text-center items-center space-y-2">
+            <BrandLogo variant="icon" size={56} />
+            <CardTitle className="text-2xl pt-1">
               {mode === "signup" ? "Create your account" : "Welcome back"}
             </CardTitle>
             <CardDescription>
               {mode === "signup"
-                ? "Start analyzing resumes and applying to matched jobs sequentially."
-                : "Sign in to access your private resume, matched jobs, and tracker."}
+                ? `Join JobPilot AI ${BRAND.endorsement} — start free today.`
+                : `Sign in to your private JobPilot AI workspace.`}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -129,9 +129,13 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
                   autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 />
               </div>
-              <Button type="submit" className="w-full min-h-[44px]" disabled={loading}>
+              <Button
+                type="submit"
+                className="w-full min-h-[44px] bg-brand-gradient text-slate-950 font-bold hover:opacity-95"
+                disabled={loading}
+              >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {mode === "signup" ? "Create Account" : "Sign In"}
+                {mode === "signup" ? "Create Free Account" : "Sign In"}
               </Button>
             </form>
 
@@ -147,14 +151,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <Button
               type="button"
               variant="outline"
-              className="w-full min-h-[44px]"
+              className="w-full min-h-[44px] border-amber-500/40 hover:bg-amber-500/10"
               onClick={handleDemo}
               disabled={demoLoading}
             >
               {demoLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Sparkles className="h-4 w-4 text-primary" />
+                <Zap className="h-4 w-4 text-amber-400 fill-amber-400" />
               )}
               Try Instant Guest Demo (Sample Data)
             </Button>
@@ -163,14 +167,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               {mode === "signup" ? (
                 <>
                   Already have an account?{" "}
-                  <Link href="/login" className="text-primary font-medium hover:underline">
+                  <Link href="/login" className="text-cyan-500 font-medium hover:underline">
                     Sign in
                   </Link>
                 </>
               ) : (
                 <>
                   New to JobPilot AI?{" "}
-                  <Link href="/signup" className="text-primary font-medium hover:underline">
+                  <Link href="/signup" className="text-cyan-500 font-medium hover:underline">
                     Create an account
                   </Link>
                 </>

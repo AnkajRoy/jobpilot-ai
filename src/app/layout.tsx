@@ -9,14 +9,43 @@ const inter = Inter({
   display: "swap",
 });
 
+const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://jobpilot-ai-27247012938.asia-east1.run.app";
+
 export const metadata: Metadata = {
-  title: "JobPilot AI — AI Job Hunting & Sequential Apply Copilot",
+  metadataBase: new URL(appUrl),
+  title: {
+    default: "JobPilot AI by ScriptWise (@stackbyankaj)",
+    template: "%s | JobPilot AI by ScriptWise",
+  },
   description:
-    "Upload your resume, discover live jobs with direct apply links, approve top matches, and apply sequentially with Gemini-tailored cover letters and Playwright assistance.",
+    "Upload once. Match everywhere. Apply one by one. AI resume analysis, multi-source live job discovery, and sequential guided applications by ScriptWise (@stackbyankaj).",
   manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32" },
+      { url: "/logo.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/icon-192.png",
+  },
+  openGraph: {
+    title: "JobPilot AI by ScriptWise (@stackbyankaj)",
+    description:
+      "Upload once. Match everywhere. Apply one by one. AI job hunting & sequential application SaaS by ScriptWise.",
+    url: appUrl,
+    siteName: "JobPilot AI by ScriptWise",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "JobPilot AI by ScriptWise" }],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "JobPilot AI by ScriptWise (@stackbyankaj)",
+    description: "Upload once. Match everywhere. Apply one by one.",
+    images: ["/og-image.png"],
+  },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "JobPilot AI",
   },
 };
@@ -25,8 +54,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8fafc" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0f1e" },
+    { media: "(prefers-color-scheme: dark)", color: "#070D19" },
+    { media: "(prefers-color-scheme: light)", color: "#F8FAFC" },
   ],
 };
 
@@ -44,11 +73,14 @@ export default function RootLayout({
               (function() {
                 try {
                   var saved = localStorage.getItem('jobpilot-theme');
-                  var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-                  if (saved === 'dark' || (!saved && prefersDark)) {
+                  if (saved === 'light') {
+                    document.documentElement.classList.remove('dark');
+                  } else {
                     document.documentElement.classList.add('dark');
                   }
-                } catch (e) {}
+                } catch (e) {
+                  document.documentElement.classList.add('dark');
+                }
               })();
             `,
           }}
