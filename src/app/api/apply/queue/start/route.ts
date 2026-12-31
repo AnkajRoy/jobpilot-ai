@@ -12,6 +12,19 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
+  if (user.isGuest) {
+    return NextResponse.json({
+      session: {
+        id: "demo-queue-1",
+        totalJobs: 2,
+        currentIndex: 0,
+        status: "RUNNING",
+        jobIds: ["demo-job-2", "demo-job-3"],
+        startedAt: new Date().toISOString(),
+      },
+      demo: true,
+    });
+  }
 
   try {
     const approvedJobs = await db.jobListing.findMany({

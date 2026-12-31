@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { runJobDiscovery } from "@/lib/job-discovery";
+import { logUserEventAsync } from "@/lib/drive-logger";
+import { DEMO_STATIC_JOBS } from "@/lib/guest-preview";
 import { safeJsonParse } from "@/lib/utils";
 import { discoverJobsSchema, type ResumeAnalysis } from "@/lib/validators";
 import {
@@ -14,6 +16,21 @@ export async function POST(req: NextRequest) {
   const user = await getApiAuthUser(req);
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
+  if (user.isGuest) {
+    return NextResponse.json({
+      run: {
+        id: "demo-run-1",
+        querySummary: "Demo preview (0 Gemini calls)",
+        totalFound: DEMO_STATIC_JOBS.length,
+        sourcesUsed: ["Static Guest Demo Data"],
+        scoringSource: "heuristic",
+        directBoardLinks: [],
+      },
+      jobs: DEMO_STATIC_JOBS,
+      demo: true,
+    });
   }
 
   try {
@@ -54,8 +71,8 @@ export async function POST(req: NextRequest) {
     const discovery = await runJobDiscovery({
       analysis,
       ...parsed.data,
-      includeGeminiSearch: parsed.data.includeGeminiSearch && !user.isGuest,
-      allowGemini: !user.isGuest,
+      includeGeminiSearch: parsed.data.includeGeminiSearch,
+      allowGemini: true,
       maxJobs: effectiveMaxJobs,
     });
 
@@ -102,6 +119,14 @@ export async function POST(req: NextRequest) {
       createdJobs.push(created);
     }
 
+    logUserEventAsync({
+      userId: user.id,
+      event: "JOB_SEARCH",
+      email: user.email,
+      phone: user.phone,
+      details: `${discovery.querySummary} (${createdJobs.length} found)`,
+    });
+
     return NextResponse.json({
       run: {
         id: run.id,
@@ -119,7 +144,16 @@ export async function POST(req: NextRequest) {
       })),
     });
   } catch (err) {
-    if (err instanceof PlanLimitError) return planLimitResponse(err);
+    if (err instanceof PlanLimitError) {
+      logUserEventAsync({
+        userId: user.id,
+        event: "LIMIT_HIT",
+        email: user.email,
+        phone: user.phone,
+        details: `Hit ${err.feature} limit (${err.used}/${err.limit})`,
+      });
+      return planLimitResponse(err);
+    }
     console.error("Job discovery error:", err);
     return NextResponse.json({ error: "Failed to run live job discovery." }, { status: 500 });
   }

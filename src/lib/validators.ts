@@ -1,9 +1,21 @@
 import { z } from "zod";
 
+export const phoneRegex = /^(?:\+?91[\s-]?)?[6-9]\d{9}$|^\+[1-9]\d{7,14}$/;
+
 export const signupSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
   email: z.string().trim().email("Enter a valid email address").max(160),
   password: z.string().min(6, "Password must be at least 6 characters").max(128),
+  phone: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v.replace(/[\s()-]/g, "") : ""))
+    .refine(
+      (v) => !v || phoneRegex.test(v),
+      "Enter a valid Indian (10-digit) or international (+countrycode) mobile number"
+    ),
+  signupSource: z.string().trim().max(40).optional(),
 });
 
 export const loginSchema = z.object({

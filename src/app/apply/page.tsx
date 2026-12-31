@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getUserEntitlements } from "@/lib/entitlements";
+import { DEMO_STATIC_JOBS, DEMO_STATIC_PROFILE } from "@/lib/guest-preview";
 import { safeJsonParse } from "@/lib/utils";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -17,8 +18,41 @@ export default async function ApplyPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
 
-  const [entitlements, session, profile, approvedJobs] = await Promise.all([
-    getUserEntitlements(user.id),
+  const entitlements = await getUserEntitlements(user.id);
+
+  if (user.isGuest) {
+    return (
+      <AppShell user={user}>
+        <ApplyStudio
+          initialSession={{
+            id: "demo-queue-1",
+            totalJobs: 2,
+            currentIndex: 0,
+            status: "RUNNING",
+            startedAt: new Date().toISOString(),
+            completedAt: null,
+          }}
+          initialItems={DEMO_STATIC_JOBS.slice(1, 3).map((j) => ({
+            ...j,
+            application: {
+              id: `demo-app-${j.id}`,
+              status: "IN_PROGRESS",
+              tailoredCoverLetter: "",
+              recruiterNote: "",
+              customAnswers: [],
+              method: "GUIDED_MANUAL",
+              notes: "",
+              appliedAt: null,
+            },
+          }))}
+          initialProfile={DEMO_STATIC_PROFILE}
+          approvedUnstartedCount={2}
+        />
+      </AppShell>
+    );
+  }
+
+  const [session, profile, approvedJobs] = await Promise.all([
     db.applyQueueSession.findFirst({
       where: { userId: user.id },
       orderBy: { updatedAt: "desc" },

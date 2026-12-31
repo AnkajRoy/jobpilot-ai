@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { generateApplicationKitWithGemini } from "@/lib/gemini";
+import { logUserEventAsync } from "@/lib/drive-logger";
+import { DEMO_STATIC_JOBS } from "@/lib/guest-preview";
+import { DEMO_SAMPLE_ANALYSIS } from "@/lib/demo-data";
 import { safeJsonParse } from "@/lib/utils";
 import { generateKitSchema, type ResumeAnalysis } from "@/lib/validators";
 import {
@@ -21,6 +24,21 @@ export async function POST(req: NextRequest) {
     const parsed = generateKitSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid jobId." }, { status: 400 });
+    }
+
+    if (user.isGuest) {
+      const demoJob = DEMO_STATIC_JOBS.find((j) => j.id === parsed.data.jobId) ?? DEMO_STATIC_JOBS[0];
+      const { kit } = await generateApplicationKitWithGemini({
+        jobTitle: demoJob.title,
+        company: demoJob.company,
+        location: demoJob.location,
+        descriptionSnippet: demoJob.descriptionSnippet,
+        matchedSkills: demoJob.matchedSkills,
+        candidateName: DEMO_SAMPLE_ANALYSIS.fullName,
+        analysis: DEMO_SAMPLE_ANALYSIS,
+        allowGemini: false,
+      });
+      return NextResponse.json({ kit, source: "heuristic", cached: false, demo: true });
     }
 
     const [job, activeResume, profile] = await Promise.all([
@@ -151,7 +169,16 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ kit, source, cached: false });
   } catch (err) {
-    if (err instanceof PlanLimitError) return planLimitResponse(err);
+    if (err instanceof PlanLimitError) {
+      logUserEventAsync({
+        userId: user.id,
+        event: "LIMIT_HIT",
+        email: user.email,
+        phone: user.phone,
+        details: `Hit ${err.feature} limit (${err.used}/${err.limit})`,
+      });
+      return planLimitResponse(err);
+    }
     console.error("Generate kit error:", err);
     return NextResponse.json({ error: "Could not generate tailored application kit." }, { status: 500 });
   }

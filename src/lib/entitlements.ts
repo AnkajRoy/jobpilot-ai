@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "./db";
+import { DEMO_GUEST_ID } from "./auth";
+import { buildGuestEntitlements } from "./guest-preview";
 import { getLaunchConfig, type LaunchConfig } from "./launch";
 import { normalizePlanTier, PLANS, type PlanLimits, type PlanTier } from "./plans";
 
@@ -87,6 +89,9 @@ export function planLimitResponse(err: PlanLimitError) {
 }
 
 export async function getUserEntitlements(userId: string): Promise<UserEntitlements> {
+  if (userId === DEMO_GUEST_ID) {
+    return buildGuestEntitlements();
+  }
   const periodKey = getCurrentPeriodKey();
   const launch = getLaunchConfig();
 

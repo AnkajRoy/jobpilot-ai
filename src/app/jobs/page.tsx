@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getUserEntitlements } from "@/lib/entitlements";
 import { hasGeminiKey } from "@/lib/gemini";
+import { DEMO_STATIC_JOBS } from "@/lib/guest-preview";
 import { buildDirectBoardLinks } from "@/lib/job-discovery";
 import { safeJsonParse } from "@/lib/utils";
 import type { ResumeAnalysis } from "@/lib/validators";
@@ -15,8 +16,25 @@ export default async function JobsPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
 
-  const [entitlements, activeResume, profile, jobs] = await Promise.all([
-    getUserEntitlements(user.id),
+  const entitlements = await getUserEntitlements(user.id);
+
+  if (user.isGuest) {
+    return (
+      <AppShell user={user}>
+        <JobsWorkspace
+          initialJobs={DEMO_STATIC_JOBS}
+          hasActiveResume={true}
+          defaultRole="Senior Full-Stack Engineer"
+          defaultLocation="Bengaluru / Remote"
+          boardLinks={buildDirectBoardLinks("Senior Full-Stack Engineer", "Remote")}
+          geminiConfigured={false}
+          applicationQuota={{ limit: null, trackedUsed: 1, launchActive: entitlements.launchActive }}
+        />
+      </AppShell>
+    );
+  }
+
+  const [activeResume, profile, jobs] = await Promise.all([
     db.resume.findFirst({
       where: { userId: user.id, isActive: true },
       orderBy: { createdAt: "desc" },
@@ -67,7 +85,7 @@ export default async function JobsPage() {
         boardLinks={buildDirectBoardLinks(defaultRole, defaultLocation)}
         geminiConfigured={hasGeminiKey()}
         applicationQuota={{
-          limit: entitlements.isAdmin || entitlements.isGuest ? null : entitlements.limits.maxApplicationsTracked,
+          limit: entitlements.isAdmin ? null : entitlements.limits.maxApplicationsTracked,
           trackedUsed: entitlements.usage.applicationsTracked,
           launchActive: entitlements.launchActive,
         }}

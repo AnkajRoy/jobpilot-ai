@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hasGeminiKey } from "@/lib/gemini";
+import { DEMO_STATIC_PROFILE, DEMO_STATIC_RESUME } from "@/lib/guest-preview";
 import { safeJsonParse } from "@/lib/utils";
 import type { ResumeAnalysis } from "@/lib/validators";
 import { AppShell } from "@/components/app-shell";
@@ -12,6 +13,24 @@ export const dynamic = "force-dynamic";
 export default async function ResumePage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
+
+  if (user.isGuest) {
+    return (
+      <AppShell user={user}>
+        <ResumeWorkspace
+          initialResume={{
+            id: DEMO_STATIC_RESUME.id,
+            fileName: DEMO_STATIC_RESUME.fileName,
+            atsScore: DEMO_STATIC_RESUME.atsScore,
+            createdAt: DEMO_STATIC_RESUME.createdAt,
+            analysis: DEMO_STATIC_RESUME.analysis,
+          }}
+          initialProfile={DEMO_STATIC_PROFILE as ProfileDto}
+          geminiConfigured={false}
+        />
+      </AppShell>
+    );
+  }
 
   const [activeResume, profile] = await Promise.all([
     db.resume.findFirst({
@@ -33,7 +52,7 @@ export default async function ResumePage() {
 
   const initialProfile: ProfileDto = {
     fullName: profile?.fullName ?? user.name,
-    phone: profile?.phone ?? "",
+    phone: profile?.phone ?? user.phone ?? "",
     email: profile?.email ?? user.email,
     linkedinUrl: profile?.linkedinUrl ?? "",
     githubUrl: profile?.githubUrl ?? "",

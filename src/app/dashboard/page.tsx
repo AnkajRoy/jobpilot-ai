@@ -11,6 +11,11 @@ import {
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getUserEntitlements } from "@/lib/entitlements";
+import {
+  DEMO_STATIC_APPLICATIONS,
+  DEMO_STATIC_JOBS,
+  DEMO_STATIC_RESUME,
+} from "@/lib/guest-preview";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,36 +30,47 @@ export default async function DashboardPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
 
-  const [entitlements, activeResume, totalMatched, totalApproved, applications, topJobs] =
-    await Promise.all([
-      getUserEntitlements(user.id),
-      db.resume.findFirst({
-        where: { userId: user.id, isActive: true },
-        orderBy: { createdAt: "desc" },
-      }),
-      db.jobListing.count({ where: { userId: user.id } }),
-      db.jobListing.count({ where: { userId: user.id, approved: true } }),
-      db.application.findMany({
-        where: { userId: user.id },
-        include: {
-          job: { select: { company: true, title: true, source: true, applyUrl: true } },
-        },
-        orderBy: { updatedAt: "desc" },
-        take: 5,
-      }),
-      db.jobListing.findMany({
-        where: { userId: user.id },
-        orderBy: [{ matchScore: "desc" }, { createdAt: "desc" }],
-        take: 4,
-      }),
-    ]);
-
-  const appliedCount = await db.application.count({
-    where: { userId: user.id, status: "APPLIED" },
-  });
-  const manualCount = await db.application.count({
-    where: { userId: user.id, status: "MANUAL_REQUIRED" },
-  });
+  const entitlements = await getUserEntitlements(user.id);
+  const [activeResume, totalMatched, totalApproved, applications, topJobs, appliedCount, manualCount] =
+    user.isGuest
+      ? [
+          { fileName: DEMO_STATIC_RESUME.fileName, atsScore: DEMO_STATIC_RESUME.atsScore },
+          DEMO_STATIC_JOBS.length,
+          DEMO_STATIC_JOBS.filter((j) => j.approved).length,
+          DEMO_STATIC_APPLICATIONS.map((a) => ({
+            id: a.id,
+            status: a.status,
+            appliedAt: new Date(a.appliedAt),
+            updatedAt: new Date(a.updatedAt),
+            job: a.job,
+          })),
+          DEMO_STATIC_JOBS.slice(0, 4),
+          1,
+          0,
+        ]
+      : await Promise.all([
+          db.resume.findFirst({
+            where: { userId: user.id, isActive: true },
+            orderBy: { createdAt: "desc" },
+          }),
+          db.jobListing.count({ where: { userId: user.id } }),
+          db.jobListing.count({ where: { userId: user.id, approved: true } }),
+          db.application.findMany({
+            where: { userId: user.id },
+            include: {
+              job: { select: { company: true, title: true, source: true, applyUrl: true } },
+            },
+            orderBy: { updatedAt: "desc" },
+            take: 5,
+          }),
+          db.jobListing.findMany({
+            where: { userId: user.id },
+            orderBy: [{ matchScore: "desc" }, { createdAt: "desc" }],
+            take: 4,
+          }),
+          db.application.count({ where: { userId: user.id, status: "APPLIED" } }),
+          db.application.count({ where: { userId: user.id, status: "MANUAL_REQUIRED" } }),
+        ]);
 
   const steps = [
     {

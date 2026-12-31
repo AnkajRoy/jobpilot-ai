@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { DEMO_STATIC_JOBS } from "@/lib/guest-preview";
 import { safeJsonParse } from "@/lib/utils";
 
 export async function GET(req: NextRequest) {
@@ -15,6 +16,19 @@ export async function GET(req: NextRequest) {
   const minScore = Number(sp.get("minScore") || "0");
   const q = sp.get("q")?.trim().toLowerCase() || "";
   const approvedParam = sp.get("approved");
+
+  if (user.isGuest) {
+    const filtered = DEMO_STATIC_JOBS.filter((j) => {
+      if (source && source !== "ALL" && j.source !== source) return false;
+      if (workMode && workMode !== "ALL" && j.workMode !== workMode) return false;
+      if (!Number.isNaN(minScore) && minScore > 0 && j.matchScore < minScore) return false;
+      if (approvedParam === "true" && !j.approved) return false;
+      if (approvedParam === "false" && j.approved) return false;
+      if (q && !`${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    return NextResponse.json({ jobs: filtered, demo: true });
+  }
 
   const where: Record<string, unknown> = { userId: user.id };
   if (source && source !== "ALL") where.source = source;

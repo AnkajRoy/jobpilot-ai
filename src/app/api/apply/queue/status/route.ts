@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { DEMO_STATIC_JOBS, DEMO_STATIC_PROFILE } from "@/lib/guest-preview";
 import { safeJsonParse } from "@/lib/utils";
 
 async function loadQueueSnapshot(userId: string) {
@@ -86,6 +87,33 @@ export async function GET(req: NextRequest) {
   const user = await getApiAuthUser(req);
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.isGuest) {
+    return NextResponse.json({
+      session: {
+        id: "demo-queue-1",
+        totalJobs: 2,
+        currentIndex: 0,
+        status: "RUNNING",
+        startedAt: new Date().toISOString(),
+        completedAt: null,
+      },
+      items: DEMO_STATIC_JOBS.slice(1, 3).map((j) => ({
+        ...j,
+        application: {
+          id: `demo-app-${j.id}`,
+          status: "IN_PROGRESS",
+          tailoredCoverLetter: "",
+          recruiterNote: "",
+          customAnswers: [],
+          method: "GUIDED_MANUAL",
+          notes: "",
+          appliedAt: null,
+        },
+      })),
+      profile: DEMO_STATIC_PROFILE,
+      demo: true,
+    });
   }
 
   const snapshot = await loadQueueSnapshot(user.id);

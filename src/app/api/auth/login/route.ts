@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { createSessionToken, getSessionCookieOptions, verifyPassword } from "@/lib/auth";
+import {
+  createSessionToken,
+  getSessionCookieOptions,
+  isConfiguredAdminEmail,
+  verifyPassword,
+} from "@/lib/auth";
+import { logUserEventAsync } from "@/lib/drive-logger";
 import { loginSchema } from "@/lib/validators";
 
 export async function POST(req: NextRequest) {
@@ -15,20 +21,47 @@ export async function POST(req: NextRequest) {
     }
 
     const email = parsed.data.email.toLowerCase();
-    const user = await db.user.findUnique({ where: { email } });
-    if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    const found = await db.user.findUnique({ where: { email } });
+    if (!found || !(await verifyPassword(parsed.data.password, found.passwordHash))) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    const safeUser = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      isGuest: user.isGuest,
-    };
-    const token = createSessionToken(safeUser);
+    const nextLoginCount = found.loginCount + 1;
+    const updated = await db.user.update({
+      where: { id: found.id },
+      data: {
+        loginCount: nextLoginCount,
+        lastLoginAt: new Date(),
+        isReturningUser: true,
+        ...(isConfiguredAdminEmail(found.email) && found.role !== "ADMIN"
+          ? { role: "ADMIN" }
+          : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        isGuest: true,
+        role: true,
+        planTier: true,
+        loginCount: true,
+        isReturningUser: true,
+        signupSource: true,
+      },
+    });
+
+    logUserEventAsync({
+      userId: updated.id,
+      event: "LOGIN",
+      email: updated.email,
+      phone: updated.phone,
+      details: `Returning login #${updated.loginCount}`,
+    });
+
+    const token = createSessionToken(updated);
     const opts = getSessionCookieOptions(req);
-    const res = NextResponse.json({ user: safeUser });
+    const res = NextResponse.json({ user: updated });
     res.cookies.set(opts.name, token, opts);
     return res;
   } catch (err) {

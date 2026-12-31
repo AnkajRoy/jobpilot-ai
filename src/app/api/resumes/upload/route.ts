@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { analyzeResumeWithGemini, hasGeminiKey } from "@/lib/gemini";
+import { analyzeResumeHeuristic, analyzeResumeWithGemini, hasGeminiKey } from "@/lib/gemini";
+import { logUserEventAsync } from "@/lib/drive-logger";
 import { MAX_RESUME_BYTES, parseResumeBuffer } from "@/lib/resume-parser";
 import { safeJsonParse } from "@/lib/utils";
 import {
@@ -17,6 +18,46 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    if (user.isGuest) {
+      const contentType = req.headers.get("content-type") ?? "";
+      let sampleText = "";
+      let fileName = "Demo_Resume.txt";
+      if (contentType.includes("multipart/form-data")) {
+        const fd = await req.formData();
+        const file = fd.get("file");
+        if (file instanceof File) {
+          const buf = Buffer.from(await file.arrayBuffer());
+          const parsedFile = await parseResumeBuffer(buf, file.name, file.type);
+          sampleText = parsedFile.rawText;
+          fileName = file.name.slice(0, 140);
+        }
+      } else {
+        const body = (await req.json()) as { rawText?: string; fileName?: string };
+        sampleText = String(body.rawText ?? "").trim();
+        fileName = String(body.fileName ?? "Demo_Resume.txt").slice(0, 140);
+      }
+      const analysis = analyzeResumeHeuristic(sampleText || "Full-Stack Engineer TypeScript React Next.js Node.js");
+      return NextResponse.json({
+        resume: { id: "demo-preview", fileName, atsScore: analysis.atsScore, createdAt: new Date().toISOString(), analysis },
+        profile: {
+          fullName: analysis.fullName || user.name,
+          email: analysis.email || user.email,
+          phone: analysis.phone || "",
+          linkedinUrl: analysis.linkedinUrl || "",
+          githubUrl: analysis.githubUrl || "",
+          portfolioUrl: analysis.portfolioUrl || "",
+          currentLocation: analysis.location || "",
+          preferredLocations: analysis.preferredLocations,
+          remotePreference: analysis.remoteCue,
+          expectedSalary: analysis.salaryCue || "",
+          noticePeriod: "30 days",
+          targetRoles: analysis.targetTitles,
+        },
+        analysisSource: "heuristic",
+        geminiConfigured: false,
+      });
+    }
+
     await assertAndIncrementUsage(user.id, "resumesAnalyzed");
     const contentType = req.headers.get("content-type") ?? "";
     let fileName = "Pasted_Resume.txt";
@@ -126,6 +167,14 @@ export async function POST(req: NextRequest) {
       create: { userId: user.id, ...profileData },
     });
 
+    logUserEventAsync({
+      userId: user.id,
+      event: "RESUME_ANALYZED",
+      email: user.email,
+      phone: user.phone,
+      details: `${fileName} (ATS ${Math.round(analysis.atsScore)}%, source: ${source})`,
+    });
+
     return NextResponse.json(
       {
         resume: {
@@ -146,7 +195,16 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
-    if (err instanceof PlanLimitError) return planLimitResponse(err);
+    if (err instanceof PlanLimitError) {
+      logUserEventAsync({
+        userId: user.id,
+        event: "LIMIT_HIT",
+        email: user.email,
+        phone: user.phone,
+        details: `Hit ${err.feature} limit (${err.used}/${err.limit})`,
+      });
+      return planLimitResponse(err);
+    }
     console.error("Resume upload error:", err);
     const message = err instanceof Error ? err.message : "Failed to analyze resume.";
     return NextResponse.json({ error: message }, { status: 400 });

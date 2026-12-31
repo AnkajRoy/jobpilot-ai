@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Loader2, Plus, Search, Shield, Tag } from "lucide-react";
+import { Download, Loader2, Plus, RefreshCw, Search, Shield, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,7 @@ import { formatInr, type PlanTier } from "@/lib/plans";
 import { formatDate } from "@/lib/utils";
 
 export interface AdminOverviewDto {
+  sheetConfigured?: boolean;
   metrics: {
     totalUsers: number;
     proSubscribers: number;
@@ -24,6 +25,10 @@ export interface AdminOverviewDto {
     id: string;
     name: string;
     email: string;
+    phone?: string | null;
+    isReturningUser?: boolean;
+    loginCount?: number;
+    signupSource?: string | null;
     role: string;
     planTier: PlanTier;
     planExpiresAt: string | null;
@@ -45,6 +50,7 @@ export function AdminDashboard({ initial }: { initial: AdminOverviewDto }) {
   const [data, setData] = React.useState<AdminOverviewDto>(initial);
   const [query, setQuery] = React.useState("");
   const [updatingUser, setUpdatingUser] = React.useState<string | null>(null);
+  const [syncingSheet, setSyncingSheet] = React.useState(false);
   const [newCode, setNewCode] = React.useState("");
   const [newPct, setNewPct] = React.useState(20);
   const [newMax, setNewMax] = React.useState(500);
@@ -53,6 +59,23 @@ export function AdminDashboard({ initial }: { initial: AdminOverviewDto }) {
   const reload = async () => {
     const res = await fetch("/api/admin/overview", { cache: "no-store" });
     if (res.ok) setData(await res.json());
+  };
+
+  const handleSyncSheet = async () => {
+    setSyncingSheet(true);
+    try {
+      const res = await fetch("/api/admin/sync-sheet", { method: "POST" });
+      const d = await res.json();
+      if (!res.ok) {
+        toast.error(d.error ?? "Google Sheet sync unavailable.");
+        return;
+      }
+      toast.success(`Synced ${d.userCount} user(s) to Google Sheet!`);
+    } catch {
+      toast.error("Network error syncing Google Sheet.");
+    } finally {
+      setSyncingSheet(false);
+    }
   };
 
   const setPlan = async (userId: string, planTier: PlanTier) => {
@@ -117,7 +140,11 @@ export function AdminDashboard({ initial }: { initial: AdminOverviewDto }) {
     const q = query.trim().toLowerCase();
     if (!q) return data.users;
     return data.users.filter(
-      (u) => u.email.toLowerCase().includes(q) || u.name.toLowerCase().includes(q)
+      (u) =>
+        u.email.toLowerCase().includes(q) ||
+        u.name.toLowerCase().includes(q) ||
+        (u.phone ?? "").toLowerCase().includes(q) ||
+        (u.signupSource ?? "").toLowerCase().includes(q)
     );
   }, [data.users, query]);
 
@@ -133,14 +160,38 @@ export function AdminDashboard({ initial }: { initial: AdminOverviewDto }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-400 mb-1">
-          <Shield className="h-3.5 w-3.5" /> ScriptWise Creator Admin
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-400 mb-1">
+            <Shield className="h-3.5 w-3.5" /> ScriptWise Creator Admin
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">SaaS Metrics & Live Tracking</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Monitor MRR, sync live user logs to Google Sheets, grant plans, and manage promo codes.
+          </p>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">SaaS Metrics & Controls</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Monitor live MRR, grant Pro/Career Max giveaways to @stackbyankaj winners, and manage promo codes.
-        </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void handleSyncSheet()}
+            disabled={syncingSheet}
+            className="border-emerald-500/40 hover:bg-emerald-500/10"
+          >
+            {syncingSheet ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RefreshCw className="h-4 w-4 text-emerald-400" />
+            )}
+            Sync All Users to Google Sheet Now
+          </Button>
+          <a href="/api/admin/export-users">
+            <Button variant="outline">
+              <Download className="h-4 w-4" /> Users CSV
+            </Button>
+          </a>
+        </div>
       </div>
 
       {/* KPIs */}
@@ -162,13 +213,15 @@ export function AdminDashboard({ initial }: { initial: AdminOverviewDto }) {
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <CardTitle className="text-lg">Users ({filteredUsers.length})</CardTitle>
-            <CardDescription>Grant or revoke 30-day Pro / Career Max plans instantly.</CardDescription>
+            <CardDescription>
+              Tracks mobile number, New vs Returning status, referral source (?ref=ig/yt), logins, and plan.
+            </CardDescription>
           </div>
           <div className="relative w-full sm:w-64">
             <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               className="pl-9 h-10"
-              placeholder="Search email or name…"
+              placeholder="Search email, phone, source…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -179,57 +232,73 @@ export function AdminDashboard({ initial }: { initial: AdminOverviewDto }) {
             <thead className="bg-secondary/40 border-y border-border text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="text-left px-4 py-3">User</th>
+                <th className="text-left px-4 py-3">Mobile</th>
+                <th className="text-left px-4 py-3">Type / Source</th>
                 <th className="text-left px-4 py-3">Plan</th>
-                <th className="text-left px-4 py-3">Activity</th>
+                <th className="text-left px-4 py-3">Usage</th>
                 <th className="text-left px-4 py-3">Joined</th>
-                <th className="text-right px-4 py-3">Quick Grant / Revoke</th>
+                <th className="text-right px-4 py-3">Quick Grant</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-xs sm:text-sm">
-              {filteredUsers.map((u) => (
-                <tr key={u.id}>
-                  <td className="px-4 py-3">
-                    <p className="font-semibold">{u.name}</p>
-                    <p className="text-xs text-muted-foreground">{u.email}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge
-                      variant={
-                        u.planTier === "CAREER_MAX"
-                          ? "warning"
-                          : u.planTier === "PRO"
-                            ? "info"
-                            : "secondary"
-                      }
-                    >
-                      {u.planTier}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground">
-                    {u.resumesCount} res • {u.applicationsCount} apps
-                  </td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                    {formatDate(u.createdAt)}
-                  </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                    {updatingUser === u.id ? (
-                      <Loader2 className="h-4 w-4 animate-spin inline" />
-                    ) : (
-                      <>
-                        <Button size="sm" variant="outline" onClick={() => void setPlan(u.id, "FREE")}>
-                          Free
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => void setPlan(u.id, "PRO")}>
-                          Pro
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => void setPlan(u.id, "CAREER_MAX")}>
-                          Max
-                        </Button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {filteredUsers.map((u) => {
+                const isRet = u.isReturningUser || (u.loginCount ?? 1) > 1;
+                return (
+                  <tr key={u.id}>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold">{u.name}</p>
+                      <p className="text-xs text-muted-foreground">{u.email}</p>
+                    </td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground">
+                      {u.phone || "—"}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="flex flex-wrap gap-1">
+                        <Badge variant={isRet ? "info" : "success"}>
+                          {isRet ? `Returning (${u.loginCount ?? 2})` : "New"}
+                        </Badge>
+                        <Badge variant="secondary">{u.signupSource || "direct"}</Badge>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge
+                        variant={
+                          u.planTier === "CAREER_MAX"
+                            ? "warning"
+                            : u.planTier === "PRO"
+                              ? "info"
+                              : "secondary"
+                        }
+                      >
+                        {u.planTier}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                      {u.resumesCount} res • {u.applicationsCount} apps
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                      {formatDate(u.createdAt)}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                      {updatingUser === u.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin inline" />
+                      ) : (
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => void setPlan(u.id, "FREE")}>
+                            Free
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => void setPlan(u.id, "PRO")}>
+                            Pro
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => void setPlan(u.id, "CAREER_MAX")}>
+                            Max
+                          </Button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

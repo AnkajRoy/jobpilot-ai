@@ -3,6 +3,7 @@ import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { safeJsonParse } from "@/lib/utils";
 import { queueActionSchema } from "@/lib/validators";
+import { logUserEventAsync } from "@/lib/drive-logger";
 import {
   assertAndIncrementUsage,
   PlanLimitError,
@@ -20,6 +21,9 @@ export async function POST(req: NextRequest) {
   const user = await getApiAuthUser(req);
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.isGuest) {
+    return NextResponse.json({ ok: true, demo: true, finished: false });
   }
 
   try {
@@ -92,6 +96,15 @@ export async function POST(req: NextRequest) {
 
     const targetStatus = ACTION_TO_STATUS[action];
     if (targetStatus && activeJobId) {
+      // Strictly verify the target job belongs to the authenticated user
+      const ownedJob = await db.jobListing.findFirst({
+        where: { id: activeJobId, userId: user.id },
+        select: { id: true, company: true, title: true },
+      });
+      if (!ownedJob) {
+        return NextResponse.json({ error: "Job listing not found." }, { status: 404 });
+      }
+
       const existingApp = await db.application.findUnique({
         where: { jobId: activeJobId },
         select: { id: true },
@@ -124,6 +137,16 @@ export async function POST(req: NextRequest) {
           appliedAt: targetStatus === "APPLIED" ? new Date() : null,
         },
       });
+
+      if (targetStatus === "APPLIED") {
+        logUserEventAsync({
+          userId: user.id,
+          event: "APPLIED_JOB",
+          email: user.email,
+          phone: user.phone,
+          details: `Applied to ${ownedJob.company} — ${ownedJob.title}`,
+        });
+      }
     }
 
     // Advance sequentially
@@ -158,7 +181,16 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ session: updated, finished: false });
   } catch (err) {
-    if (err instanceof PlanLimitError) return planLimitResponse(err);
+    if (err instanceof PlanLimitError) {
+      logUserEventAsync({
+        userId: user.id,
+        event: "LIMIT_HIT",
+        email: user.email,
+        phone: user.phone,
+        details: `Hit ${err.feature} limit (${err.used}/${err.limit})`,
+      });
+      return planLimitResponse(err);
+    }
     console.error("Queue action error:", err);
     return NextResponse.json({ error: "Could not apply queue action." }, { status: 500 });
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiAuthUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { logUserEventAsync } from "@/lib/drive-logger";
 import {
   getUserEntitlements,
   PlanLimitError,
@@ -12,6 +13,9 @@ export async function PATCH(req: NextRequest) {
   const user = await getApiAuthUser(req);
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.isGuest) {
+    return NextResponse.json({ updated: 1, demo: true });
   }
 
   try {
@@ -40,6 +44,13 @@ export async function PATCH(req: NextRequest) {
           const msg = entitlements.launchActive
             ? entitlements.launch.applicationLimitMessage
             : `You've reached your ${maxAllowed} application limit! Upgrade to Pro to approve more jobs.`;
+          logUserEventAsync({
+            userId: user.id,
+            event: "LIMIT_HIT",
+            email: user.email,
+            phone: user.phone,
+            details: `Approval blocked at ${currentApproved}/${maxAllowed} jobs`,
+          });
           return planLimitResponse(
             new PlanLimitError("approvedJobs", maxAllowed, currentApproved, msg)
           );
