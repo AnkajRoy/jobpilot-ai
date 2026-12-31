@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+worker/node_modules/
+
+# Next.js build output
+.next/
+out/
+dist/
+
+# Environment & Secrets
+.env
+.env.local
+.env*.local
+
+# Database files
+prisma/*.db
+prisma/*.db-journal
+*.db
+*.db-journal
+
+# Logs & temp
+*.log
+npm-debug.log*
+.DS_Store
+uploads/
+worker/screenshots/
+worker/profile/
+
+# Testing / Coverage
+coverage/
+.playwright/
+test-results/
+playwright-report/
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
