@@ -78,7 +78,10 @@ export default async function DashboardPage() {
     },
     {
       title: "4. Run Sequential Apply",
-      desc: appliedCount > 0 ? `${appliedCount} companies applied` : "One-by-one guided or assisted apply",
+      desc:
+        appliedCount > 0
+          ? `${appliedCount} ${appliedCount === 1 ? "company" : "companies"} applied`
+          : "One-by-one guided or assisted apply",
       done: appliedCount > 0,
       href: "/apply",
       icon: Play,

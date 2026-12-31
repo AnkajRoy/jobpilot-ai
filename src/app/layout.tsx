@@ -56,7 +56,7 @@ export default function RootLayout({
       </head>
       <body className="font-sans min-h-screen">
         {children}
-        <Toaster position="top-right" richColors closeButton />
+        <Toaster position="bottom-right" richColors closeButton />
       </body>
     </html>
   );
