@@ -80,7 +80,7 @@ async function fetchRemotiveJobs(role: string, skills: string[]): Promise<Discov
       return tokens.some((t) => text.includes(t));
     })
     .slice(0, 12)
-    .map((j) => {
+    .map((j): DiscoveredJobRaw | null => {
       const url = normalizeExternalUrl(String(j.url ?? ""));
       if (!url) return null;
       const pubDate = String(j.publication_date ?? "");
@@ -88,7 +88,7 @@ async function fetchRemotiveJobs(role: string, skills: string[]): Promise<Discov
         title: String(j.title ?? "").trim(),
         company: String(j.company_name ?? "Remote Company").trim(),
         location: String(j.candidate_required_location ?? "Remote").trim() || "Remote",
-        workMode: "REMOTE" as const,
+        workMode: "REMOTE",
         source: detectSourceFromUrl(url, "Remotive"),
         applyUrl: url,
         descriptionSnippet: stripHtml(String(j.description ?? "")).slice(0, 240),
@@ -117,7 +117,7 @@ async function fetchArbeitnowJobs(role: string, skills: string[]): Promise<Disco
       return tokens.some((t) => text.includes(t));
     })
     .slice(0, 12)
-    .map((j) => {
+    .map((j): DiscoveredJobRaw | null => {
       const url = normalizeExternalUrl(String(j.url ?? ""));
       if (!url) return null;
       const isRemote = Boolean(j.remote);
@@ -126,7 +126,7 @@ async function fetchArbeitnowJobs(role: string, skills: string[]): Promise<Disco
         title: String(j.title ?? "").trim(),
         company: String(j.company_name ?? "Company").trim(),
         location: String(j.location ?? (isRemote ? "Remote" : "Europe")).trim(),
-        workMode: isRemote ? ("REMOTE" as const) : ("ONSITE" as const),
+        workMode: isRemote ? "REMOTE" : "ONSITE",
         source: detectSourceFromUrl(url, "Arbeitnow"),
         applyUrl: url,
         descriptionSnippet: stripHtml(String(j.description ?? "")).slice(0, 240),
@@ -163,7 +163,7 @@ async function fetchAdzunaJobs(role: string, location: string): Promise<Discover
   if (!data?.results || !Array.isArray(data.results)) return [];
 
   return data.results
-    .map((j) => {
+    .map((j): DiscoveredJobRaw | null => {
       const url = normalizeExternalUrl(String(j.redirect_url ?? ""));
       if (!url) return null;
       const comp = (j.company as { display_name?: string } | undefined)?.display_name ?? "Company";
@@ -174,7 +174,7 @@ async function fetchAdzunaJobs(role: string, location: string): Promise<Discover
         title,
         company: comp,
         location: loc || "Not specified",
-        workMode: isRemote ? ("REMOTE" as const) : ("ONSITE" as const),
+        workMode: isRemote ? "REMOTE" : "ONSITE",
         source: "Adzuna",
         applyUrl: url,
         descriptionSnippet: stripHtml(String(j.description ?? "")).slice(0, 240),

@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.env
+.env.local
+prisma/*.db
+prisma/*.db-journal
+worker/node_modules
+worker/screenshots
+*.log
