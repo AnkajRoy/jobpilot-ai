@@ -1,0 +1,151 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getApiAuthUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { safeJsonParse } from "@/lib/utils";
+import { queueActionSchema } from "@/lib/validators";
+
+const ACTION_TO_STATUS: Record<string, string | undefined> = {
+  MARK_APPLIED: "APPLIED",
+  SKIP: "SKIPPED",
+  MANUAL_REQUIRED: "MANUAL_REQUIRED",
+  FAILED: "FAILED",
+};
+
+export async function POST(req: NextRequest) {
+  const user = await getApiAuthUser(req);
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
+  try {
+    const body = await req.json();
+    const parsed = queueActionSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid queue action." },
+        { status: 400 }
+      );
+    }
+
+    const {
+      sessionId,
+      jobId,
+      action,
+      notes,
+      method,
+      tailoredCoverLetter,
+      recruiterNote,
+      screenshotPath,
+    } = parsed.data;
+
+    const session = sessionId
+      ? await db.applyQueueSession.findFirst({ where: { id: sessionId, userId: user.id } })
+      : await db.applyQueueSession.findFirst({
+          where: { userId: user.id },
+          orderBy: { updatedAt: "desc" },
+        });
+
+    if (!session) {
+      return NextResponse.json({ error: "No active apply queue session found." }, { status: 404 });
+    }
+
+    const jobIds = safeJsonParse<string[]>(session.jobIdsJson, []);
+    const activeJobId = jobId ?? jobIds[session.currentIndex];
+
+    if (action === "PAUSE") {
+      const updated = await db.applyQueueSession.update({
+        where: { id: session.id },
+        data: { status: "PAUSED" },
+      });
+      return NextResponse.json({ session: updated });
+    }
+
+    if (action === "RESUME") {
+      const updated = await db.applyQueueSession.update({
+        where: { id: session.id },
+        data: { status: "RUNNING" },
+      });
+      return NextResponse.json({ session: updated });
+    }
+
+    if (action === "STOP") {
+      const updated = await db.applyQueueSession.update({
+        where: { id: session.id },
+        data: { status: "COMPLETED", completedAt: new Date() },
+      });
+      return NextResponse.json({ session: updated });
+    }
+
+    if (action === "PREV") {
+      const nextIndex = Math.max(0, session.currentIndex - 1);
+      const updated = await db.applyQueueSession.update({
+        where: { id: session.id },
+        data: { currentIndex: nextIndex },
+      });
+      return NextResponse.json({ session: updated });
+    }
+
+    const targetStatus = ACTION_TO_STATUS[action];
+    if (targetStatus && activeJobId) {
+      const appData: Record<string, unknown> = {
+        status: targetStatus,
+        ...(notes !== undefined ? { notes } : {}),
+        ...(method ? { method } : {}),
+        ...(tailoredCoverLetter !== undefined ? { tailoredCoverLetter } : {}),
+        ...(recruiterNote !== undefined ? { recruiterNote } : {}),
+        ...(screenshotPath !== undefined ? { screenshotPath } : {}),
+        ...(targetStatus === "APPLIED" ? { appliedAt: new Date() } : {}),
+      };
+
+      await db.application.upsert({
+        where: { jobId: activeJobId },
+        update: appData,
+        create: {
+          userId: user.id,
+          jobId: activeJobId,
+          status: targetStatus,
+          method: method ?? "GUIDED_MANUAL",
+          notes: notes ?? "",
+          tailoredCoverLetter: tailoredCoverLetter ?? "",
+          recruiterNote: recruiterNote ?? "",
+          appliedAt: targetStatus === "APPLIED" ? new Date() : null,
+        },
+      });
+    }
+
+    // Advance sequentially
+    const nextIndex = session.currentIndex + 1;
+    if (nextIndex >= jobIds.length) {
+      const completed = await db.applyQueueSession.update({
+        where: { id: session.id },
+        data: {
+          currentIndex: Math.max(0, jobIds.length - 1),
+          status: "COMPLETED",
+          completedAt: new Date(),
+        },
+      });
+      return NextResponse.json({ session: completed, finished: true });
+    }
+
+    const updated = await db.applyQueueSession.update({
+      where: { id: session.id },
+      data: {
+        currentIndex: nextIndex,
+        status: "RUNNING",
+      },
+    });
+
+    const nextJobId = jobIds[nextIndex];
+    if (nextJobId) {
+      await db.application.updateMany({
+        where: { userId: user.id, jobId: nextJobId, status: "QUEUED" },
+        data: { status: "IN_PROGRESS" },
+      });
+    }
+
+    return NextResponse.json({ session: updated, finished: false });
+  } catch (err) {
+    console.error("Queue action error:", err);
+    return NextResponse.json({ error: "Could not apply queue action." }, { status: 500 });
+  }
+}

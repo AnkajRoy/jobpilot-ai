@@ -1,0 +1,91 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getApiAuthUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+
+export async function POST(req: NextRequest) {
+  const user = await getApiAuthUser(req);
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
+  try {
+    const approvedJobs = await db.jobListing.findMany({
+      where: { userId: user.id, approved: true },
+      include: { application: { select: { id: true, status: true } } },
+      orderBy: [{ matchScore: "desc" }, { createdAt: "asc" }],
+    });
+
+    const queueCandidates = approvedJobs.filter(
+      (j) => !j.application || j.application.status !== "APPLIED"
+    );
+
+    if (queueCandidates.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            approvedJobs.length === 0
+              ? "No approved jobs yet. Approve jobs on the Discover page first."
+              : "All approved jobs are already marked Applied!",
+        },
+        { status: 400 }
+      );
+    }
+
+    // Mark any prior running/paused sessions completed
+    await db.applyQueueSession.updateMany({
+      where: { userId: user.id, status: { in: ["RUNNING", "PAUSED", "IDLE"] } },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+
+    // Ensure every queued job has an Application row
+    for (const job of queueCandidates) {
+      if (!job.application) {
+        await db.application.create({
+          data: {
+            userId: user.id,
+            jobId: job.id,
+            status: "QUEUED",
+            method: "GUIDED_MANUAL",
+          },
+        });
+      } else if (job.application.status === "SKIPPED" || job.application.status === "FAILED") {
+        await db.application.update({
+          where: { id: job.application.id },
+          data: { status: "QUEUED" },
+        });
+      }
+    }
+
+    const jobIds = queueCandidates.map((j) => j.id);
+    const session = await db.applyQueueSession.create({
+      data: {
+        userId: user.id,
+        totalJobs: jobIds.length,
+        currentIndex: 0,
+        jobIdsJson: JSON.stringify(jobIds),
+        status: "RUNNING",
+        startedAt: new Date(),
+      },
+    });
+
+    // Mark first job IN_PROGRESS
+    await db.application.updateMany({
+      where: { userId: user.id, jobId: jobIds[0], status: "QUEUED" },
+      data: { status: "IN_PROGRESS" },
+    });
+
+    return NextResponse.json({
+      session: {
+        id: session.id,
+        totalJobs: session.totalJobs,
+        currentIndex: session.currentIndex,
+        status: session.status,
+        jobIds,
+        startedAt: session.startedAt?.toISOString() ?? null,
+      },
+    });
+  } catch (err) {
+    console.error("Start queue error:", err);
+    return NextResponse.json({ error: "Unable to start sequential apply queue." }, { status: 500 });
+  }
+}
